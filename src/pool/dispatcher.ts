@@ -28,6 +28,7 @@ import {
 } from './local-family.ts'
 import { parseManualProxy } from '../proxy-entry.ts'
 import { ExitAgentCache } from './agent-cache.ts'
+import { brandLayer } from './layer-brand.ts'
 import { observeExitRequest } from './observer.ts'
 import { mayEgressLocally } from './outcome.ts'
 import type { ExitPool } from './pool.ts'
@@ -362,6 +363,11 @@ export class PoolRoutingDispatcher implements RoutingDispatcherSurface {
 
   constructor(options: PoolRoutingOptions) {
     this.#pool = options.pool
+    // Marks the layer as OUR layer for every later generation: a plugin reload
+    // re-imports this module, so `instanceof` cannot answer that question and a
+    // live predecessor would otherwise read as a foreign dispatcher plugin
+    // (pool/layer-brand.ts, docs/ip-pool.md R1).
+    brandLayer(this)
     this.#undici = options.undici
     this.#proxyHosts = new Set(resolveProxyHosts(options.proxyHosts))
     this.#proxyPathPrefixes = resolveProxyPathPrefixes(options.proxyPathPrefixes)

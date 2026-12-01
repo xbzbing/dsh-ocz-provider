@@ -14,6 +14,9 @@ import assert from 'node:assert/strict'
 import { RoutingInstaller } from '../src/pool/installer.ts'
 import { PoolRoutingDispatcher } from '../src/pool/dispatcher.ts'
 
+/** The process's own fetch, captured before any test swaps it. */
+const NATIVE_FETCH = globalThis.fetch
+
 /** Minimal undici stand-in: a dispatcher slot with the real setter semantics. */
 function makeUndiciStub() {
   /** Every dispatch that reached a plain (non-proxy) agent, in order. */
@@ -284,6 +287,99 @@ test('a closed dispatcher left in the slot is replaced, not deferred to', () => 
 
   installer.disable()
   assert.notEqual(undici.peek(), corpse, 'the dead layer is never put back')
+})
+
+test('a live layer from an earlier generation is taken back, not deferred to', () => {
+  const undici = makeUndiciStub()
+  // Earlier tests leave the module fetch installed; restore the real one so
+  // the assertion at the end is about the host's fetch, not a neighbour's.
+  globalThis.fetch = NATIVE_FETCH
+  const first = makeInstaller(undici)
+  first.install()
+  const stale = undici.peek() as PoolRoutingDispatcher
+
+  // The reload race (pool/slot-lease.ts): the next generation assembles — and
+  // asks for the lease — while the outgoing dispose is still busy, so the slot
+  // holds a LIVE layer of ours. `instanceof` cannot answer for it (a reload
+  // re-imports this module), so the layer is branded in its constructor.
+  const second = makeInstaller(undici)
+  second.install()
+
+  assert.equal(second.enabled, true, 'our own layer is ours to replace')
+  assert.equal(second.deferredReason, null, 'and there is nobody to defer to')
+  assert.notEqual(undici.peek(), stale)
+  assert.ok(undici.peek() instanceof PoolRoutingDispatcher)
+  assert.equal(stale.closed, true, 'the replaced layer is closed, not left dispatching')
+
+  // The outgoing generation's late teardown (lease timer, late dispose) must
+  // leave the layer that replaced it alone.
+  const live = undici.peek()
+  first.disable()
+  assert.equal(undici.peek(), live, 'a stale teardown never takes the slot back')
+  assert.equal(globalThis.fetch, undici.fetch, 'nor the fetch swap the live layer routes through')
+
+  second.disable()
+  assert.equal(undici.peek(), undici.initial, 'the ORIGINAL dispatcher comes back, not the layer in between')
+  assert.equal(globalThis.fetch, NATIVE_FETCH, 'and the built-in fetch with it')
+})
+
+test('a stale teardown leaves the live generation its fetch swap', () => {
+  const undici = makeUndiciStub()
+  globalThis.fetch = NATIVE_FETCH
+  const first = makeInstaller(undici)
+  first.install()
+  const second = makeInstaller(undici)
+  // Install WITHOUT swapping fetch again: the swap in force is already the
+  // module fetch, so the second generation adopts the original first recorded.
+  second.install()
+  assert.equal(globalThis.fetch, undici.fetch)
+
+  first.disable()
+  assert.equal(globalThis.fetch, undici.fetch, 'restoring over it would un-route every SDK that captured the swap')
+
+  second.disable()
+  assert.equal(globalThis.fetch, NATIVE_FETCH, 'the last layer still gives the built-in fetch back')
+})
+
+test('yielding the slot to another plugin releases the fetch swap', () => {
+  const undici = makeUndiciStub()
+  globalThis.fetch = NATIVE_FETCH
+  const installer = makeInstaller(undici)
+  installer.install()
+  assert.equal(globalThis.fetch, undici.fetch, 'precondition: the module fetch is in place')
+
+  // Another dispatcher plugin replaces the slot, exactly the R1 case.
+  class ForeignPluginDispatcher {
+    dispatch() {
+      return true
+    }
+  }
+  undici.setGlobalDispatcher(new ForeignPluginDispatcher())
+  installer.install()
+
+  assert.equal(installer.enabled, false, 'the yield is a deferral, not a takeover')
+  assert.match(String(installer.deferredReason), /deferred/)
+  // disable() is not reached from that path, so the deferral itself has to give
+  // the built-in back — otherwise the swap outlives the plugin.
+  assert.equal(globalThis.fetch, NATIVE_FETCH)
+})
+
+test('a layer adopted by retarget still names the dispatcher to restore', () => {
+  const undici = makeUndiciStub()
+  globalThis.fetch = NATIVE_FETCH
+  const first = makeInstaller(undici)
+  first.install()
+  // The ordinary reload path: the layer stays, only its pool is swapped.
+  assert.equal(first.retarget(makePoolStub()), true)
+
+  // A generation that never got the lease takes that layer back…
+  const second = makeInstaller(undici)
+  second.install()
+  // …and its uninstall still has to return the dispatcher the chain displaced,
+  // not a bare Agent standing in for it.
+  second.disable()
+  assert.equal(undici.peek(), undici.initial)
+  assert.equal(globalThis.fetch, NATIVE_FETCH)
 })
 
 test('the plugin fetch is saved and restored alongside the dispatcher', () => {

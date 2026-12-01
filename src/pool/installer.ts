@@ -20,6 +20,7 @@
 import type { Dispatcher } from 'undici'
 
 import { PoolRoutingDispatcher, resolveProxyHosts, resolveProxyPathPrefixes, type RoutingDispatcherSurface, type UndiciSeam } from './dispatcher.ts'
+import { displacedBy, isOwnLayer, readDisplacedFetch, rememberDisplaced, rememberDisplacedFetch } from './layer-brand.ts'
 import { resolveLocalIpFamily, type InterfaceReader, type LocalIpFamily } from './local-family.ts'
 import type { ExitPool } from './pool.ts'
 
@@ -66,6 +67,8 @@ export type DeferredReason = string | null
  *
  *  - `free` — ours to take: undici's own default, or an unnamed stand-in
  *    (tests, a host that never installed anything);
+ *  - `own` — a routing layer an earlier generation of this plugin installed and
+ *    never handed over: ours to replace (pool/layer-brand.ts);
  *  - `composable` — a layer that offers `chainTo()` and sends each request to
  *    the newest dispatcher chained after it (dsh-privacy-gateway's
  *    MaskingDispatcher is the one running on this host). We JOIN below it
@@ -78,6 +81,7 @@ export type DeferredReason = string | null
  */
 type SlotOccupant =
   | { kind: 'free' }
+  | { kind: 'own'; dispatcher: Dispatcher; name: string }
   | { kind: 'composable'; dispatcher: Dispatcher; name: string }
   | { kind: 'foreign'; name: string }
 
@@ -210,6 +214,10 @@ export class RoutingInstaller {
     if (state.closed === true || state.destroyed === true) return { kind: 'free' }
     const foreign = current as { constructor?: { name?: string }; chainTo?: unknown }
     const name = foreign.constructor?.name ?? ''
+    // A live layer of OUR earlier generation, which no lease handed over: it is
+    // ours to replace, and deferring to it is deferring to ourselves
+    // (pool/layer-brand.ts, docs/ip-pool.md R1).
+    if (isOwnLayer(current)) return { kind: 'own', dispatcher: current as Dispatcher, name }
     // undici's own defaults, plain-object stand-ins (tests, hosts that never
     // installed anything), and anything unnamed are not a foreign plugin.
     if (name === '' || name === 'Object' || name === 'Agent' || name === 'Dispatcher') return { kind: 'free' }
@@ -373,6 +381,10 @@ export class RoutingInstaller {
   }
 
   #deferForeign(name: string, why?: string): void {
+    // Yielding the slot gives up the fetch swap with it, and disable() is not
+    // reached from here (#enabled is already false): nothing else puts the
+    // built-in back.
+    this.#restoreFetch()
     this.#deferredReason = why === undefined
       ? `deferred: global dispatcher is owned by "${name}" — install dsh-llm-proxy or the IP pool in one profile only, not both (R1)`
       : `deferred: global dispatcher is owned by "${name}" and ${why} (R1)`
@@ -424,11 +436,35 @@ export class RoutingInstaller {
     if (dying !== null) this.#retireJoined(dying)
     this.#composer = null
     this.#previous = null
-    if (this.#savedGlobalFetch !== null) {
-      ;(globalThis as { fetch: unknown }).fetch = this.#savedGlobalFetch
-      this.#savedGlobalFetch = null
-    }
+    // Not the fetch: whether it may go back depends on what is left in the slot
+    // (#restoreFetch), and a teardown that lost the slot must not un-route the
+    // generation that took it over.
     if (dying !== null) void dying.destroy().catch(() => {})
+  }
+
+  /**
+   * Give the built-in fetch back — the other half of the R2 swap — but only
+   * while our swap is still in force and no live layer of ours is left in the
+   * slot: restoring over a takeover would silently bypass the pool for every
+   * SDK that captured `globalThis.fetch` (docs/ip-pool.md R1).
+   */
+  #restoreFetch(): boolean {
+    if (this.#savedGlobalFetch === null) return false
+    const saved = this.#savedGlobalFetch
+    this.#savedGlobalFetch = null
+    const installed = this.#deps.undici.fetch
+    if (typeof installed === 'function' && (globalThis as { fetch: unknown }).fetch !== installed) return false
+    let slot: unknown = null
+    try {
+      slot = this.#deps.undici.getGlobalDispatcher()
+    } catch {
+      // a host whose slot cannot be read has nothing left of ours to protect
+    }
+    // A CLOSED branded layer routes nothing, which is exactly how
+    // #classifyOccupant reads it: it must not hold the built-in fetch hostage.
+    if (isOwnLayer(slot) && (slot as { closed?: boolean }).closed !== true) return false
+    ;(globalThis as { fetch: unknown }).fetch = saved
+    return true
   }
 
   /** Whether the global slot still points at this layer (nobody wrapped us). */
@@ -458,6 +494,7 @@ export class RoutingInstaller {
       this.#joinDownstream(occupant)
       return
     }
+    const stale = occupant.kind === 'own' ? occupant : null
     const router = this.#buildRouter()
     // Read BEFORE swapping: undici's `setGlobalDispatcher` returns void (not
     // the replaced dispatcher) on Node 24 / undici 8.x — it yields
@@ -471,14 +508,28 @@ export class RoutingInstaller {
       // a host with a broken slot still gets our layer; restore then falls
       // back to undici's own default on disable
     }
+    if (stale !== null) {
+      // What has to come back on uninstall is the dispatcher our predecessor
+      // displaced, not the layer we replace.
+      previous = displacedBy(stale.dispatcher) ?? null
+      this.#deps.logger?.info(
+        'oc2dsh: exit routing took the slot back from the previous generation\'s layer (it was never handed over)',
+      )
+    }
     this.#deps.undici.setGlobalDispatcher(router as unknown as InstallableDispatcher)
     if (previous !== null && previous !== undefined) this.#previous = previous as Dispatcher
+    // Carried on the layer itself so the NEXT takeover restores the same
+    // original (pool/layer-brand.ts).
+    rememberDisplaced(router, previous)
     const old = this.#current
     this.#current = router
     this.#enabled = true
     this.#composedUnder = null
     this.#composer = null
     if (old !== null) void old.destroy().catch(() => {})
+    // `close()`, not `destroy()`: a request already on the replaced layer has to
+    // finish (same rule as retarget()).
+    if (stale !== null) void stale.dispatcher.close().catch(() => {})
     // Global-fetch capture (R2): Node's built-in fetch reads the BUILT-IN
     // undici's dispatcher slot — a different module instance than the npm
     // undici this seam routes through — so setGlobalDispatcher alone never
@@ -490,8 +541,14 @@ export class RoutingInstaller {
     const moduleFetch = this.#deps.undici.fetch
     if (typeof moduleFetch === 'function' && globalThis.fetch !== moduleFetch) {
       this.#savedGlobalFetch = globalThis.fetch
+      rememberDisplacedFetch(this.#savedGlobalFetch)
       ;(globalThis as { fetch: unknown }).fetch = moduleFetch
       this.#deps.logger?.info('oc2dsh: globalThis.fetch -> undici module fetch (built-in fetch bypasses the pool dispatcher otherwise)')
+    } else if (typeof moduleFetch === 'function' && this.#savedGlobalFetch === null) {
+      // An earlier generation already swapped this same module fetch in: the
+      // original it recorded is what a takeover gives back (pool/layer-brand.ts).
+      const recorded = readDisplacedFetch()
+      this.#savedGlobalFetch = recorded === moduleFetch ? null : recorded
     }
     this.#deps.logger?.info('oc2dsh: global dispatcher -> PoolRoutingDispatcher (exit routing enabled)')
   }
@@ -532,6 +589,10 @@ export class RoutingInstaller {
       void router.destroy().catch(() => {})
       return false
     }
+    // The layer now in the slot has to name the dispatcher of the generation
+    // before it, or a later takeover restores a bare Agent instead of it
+    // (pool/layer-brand.ts).
+    rememberDisplaced(router, displacedBy(dying) ?? this.#previous)
     // `close()`, not `destroy()`: a request already on the retired router has
     // to finish, and the closed flag is what makes the composer skip it.
     if (dying !== null) void dying.close().catch(() => {})
@@ -551,7 +612,6 @@ export class RoutingInstaller {
     // removed masking from the whole process. Closing ours is enough, because a
     // composer skips a closed downstream and falls through to what is below.
     const owns = dying !== null && this.#ownsSlot(dying)
-    const restoreFetch = this.#savedGlobalFetch !== null
     // A saved dispatcher that has since been closed must not be put back: it
     // would be a dead slot (the borrowed layer can be torn down before the
     // composer hands us the slot).
@@ -580,6 +640,8 @@ export class RoutingInstaller {
         } catch {}
       }
     }
+    // After the slot is settled: the fetch restore depends on what is left there.
+    const fetchRestored = this.#restoreFetch()
     if (!owns) {
       this.#deps.logger?.info(
         `oc2dsh: exit routing disabled; global dispatcher left with "${under ?? 'the layer above'}" (our layer closed, requests fall through)`,
@@ -588,7 +650,7 @@ export class RoutingInstaller {
     }
     this.#deps.logger?.info(
       restored
-        ? `oc2dsh: exit routing disabled; previous global dispatcher restored${restoreFetch ? ' and globalThis.fetch restored' : ''}`
+        ? `oc2dsh: exit routing disabled; previous global dispatcher restored${fetchRestored ? ' and globalThis.fetch restored' : ''}`
         : 'oc2dsh: exit routing disabled; no previous dispatcher to restore',
     )
   }

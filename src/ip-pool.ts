@@ -806,6 +806,12 @@ export async function startIpPool(
       await subscriptions?.refreshNow()
     },
     async dispose() {
+      // Hand the layer over BEFORE any await: the next generation asks for the
+      // slot exactly once, as it assembles, so a late offer is a missed offer —
+      // and the live layer it did not get reads as another plugin's
+      // (docs/ip-pool.md R1). An unclaimed lease closes on its own timer.
+      if (slotLease) offerSlot(installer, SLOT_GRACE_MS)
+      else installer.dispose()
       setRotateDelegate(null)
       // Relay traffic must stop being routed through a pool that is going away
       // (the adapter then sends direct, which the lane answers 429 — the same
@@ -839,16 +845,10 @@ export async function startIpPool(
       // leaves it unclaimed and its lease timer ends it.
       supervisor?.handOff()
       subscriptions?.stop()
-      // Hand the LAYER to the next generation instead of closing it: a reload
-      // must not leave the process unrouted, even for the sub-second gap the
-      // host needs to re-apply this plugin. A lease nobody claims (uninstall,
-      // pool switched off) is closed by its grace timer.
       if (healthWriter !== null) {
         await healthWriter.flush()
         healthWriter.stop()
       }
-      if (slotLease) offerSlot(installer, SLOT_GRACE_MS)
-      else installer.dispose()
     },
   }
 }
