@@ -156,6 +156,21 @@ export interface SubscriptionView {
 }
 
 export interface PoolStatusView {
+  /**
+   * The switch as PERSISTED in the entry settings (`ipPool.enabled`), not the
+   * runtime: "never switched on" and "switched on but never assembled" are the
+   * same runtime picture (`enabled:false, runtimeReady:false`), and only this
+   * field separates them.
+   */
+  settingsEnabled: boolean
+  /**
+   * Why the assembly failed (empty = it did not). Assembly runs asynchronously
+   * after the settings commit, so its failure never reaches `wiringError`,
+   * which only the synchronous wiring can fill.
+   */
+  assemblyError: string
+  /** When that failure happened; 0 = never. */
+  assemblyFailedAt: number
   enabled: boolean
   /**
    * Whether the pool runtime exists at all. False means the pool was never
@@ -271,6 +286,10 @@ export function buildStatusView(
     sessionTitles?: SessionTitleMap
     /** Process start, for the 本次重启 label. */
     runSince?: number
+    /** The persisted `ipPool.enabled` (see PoolStatusView.settingsEnabled). */
+    settingsEnabled?: boolean
+    /** The controller's last failed assembly (see PoolStatusView.assemblyError). */
+    assemblyError?: { message: string; at: number } | null
     /**
      * Wall clock for `at`/`todayTokens`, defaulting to `Date.now()`. Tests
      * pin it so a ledger bucket recorded under a frozen clock still reads as
@@ -360,6 +379,12 @@ export function buildStatusView(
   /** The footer's pair, read once so requests and tokens share one bucket. */
   const today = todayFiguresOf(store, now)
   return {
+    // A caller that cannot answer (an old adapter, a test double) gets the one
+    // inference that is safe: a runtime exists only if an assembly was asked
+    // for, i.e. the switch was on.
+    settingsEnabled: options.settingsEnabled ?? runtime !== null,
+    assemblyError: options.assemblyError?.message ?? '',
+    assemblyFailedAt: options.assemblyError?.at ?? 0,
     enabled: runtime !== null && runtime.installer.enabled,
     runtimeReady: runtime !== null,
     deferredReason: runtime !== null && !runtime.installer.enabled

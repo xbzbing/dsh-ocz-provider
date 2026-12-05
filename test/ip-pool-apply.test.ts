@@ -128,6 +128,52 @@ test('the served namespace is the Loader entry id, not a hand-registered "ip-poo
   assert.equal(IP_POOL_NAMESPACE, 'oc2dsh')
 })
 
+test('a failed assembly is recorded, logged at error level, and cleared by the next success', async () => {
+  const host = makeVolatileHost({ enabled: false })
+  const notices: Array<{ message: string; at: number }> = []
+  const errorLines: string[] = []
+  host.ctx.logger.error = (...args: unknown[]) => { errorLines.push(args.join(' ')) }
+  let attempt = 0
+  const controller = applyIpPoolSettings(host.ctx, ordinary(), () => host.ref.get(), host.ctx.logger, {
+    assemble: async () => {
+      attempt += 1
+      if (attempt === 1) throw new Error('no undici here')
+      return { reconfigure: async () => {}, dispose: async () => {} } as never
+    },
+    onAssemblyError: (error) => { notices.push(error) },
+  })
+
+  host.commit({ enabled: true })
+  await tick()
+  const failure = controller.lastAssemblyError()
+  assert.equal(controller.runtime, null)
+  assert.ok(failure !== null, 'the reason must outlive the rejected promise')
+  assert.match(failure.message, /no undici here/)
+  assert.equal(notices.length, 1, 'the status writer hears about it immediately')
+  assert.ok(errorLines.some((line) => line.includes('ip pool start failed')), 'error, not warn')
+
+  // A second commit retries (the failed attempt released `starting`), and the
+  // successful one retires the record — otherwise a recovered pool keeps
+  // reading as broken.
+  host.commit({ enabled: true })
+  await tick()
+  assert.notEqual(controller.runtime, null)
+  assert.equal(controller.lastAssemblyError(), null)
+})
+
+test('an assemble that returns null is recorded instead of leaving the switch silently on', async () => {
+  const host = makeVolatileHost({ enabled: true })
+  const notices: Array<{ message: string }> = []
+  const controller = applyIpPoolSettings(host.ctx, ordinary(), () => host.ref.get(), host.ctx.logger, {
+    assemble: async () => null,
+    onAssemblyError: (error) => { notices.push(error) },
+  })
+  await tick()
+  assert.equal(controller.runtime, null)
+  assert.match(controller.lastAssemblyError()?.message ?? '', /returned no runtime/)
+  assert.equal(notices.length, 1)
+})
+
 test('disabled at boot: nothing assembles', async () => {
   resetCalls()
   const host = makeVolatileHost()

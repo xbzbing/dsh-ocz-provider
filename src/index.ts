@@ -13,7 +13,7 @@ import { mirrorLogToFile } from './log-file.ts'
 import { setUsageRecorder } from './pool/usage.ts'
 import { usageStore } from './pool/usage-store.ts'
 import { ToolCatalog, type ObservedTool } from './tool-catalog.ts'
-import { readVolatile, type IpPoolSettings } from './ip-pool-settings/namespace.ts'
+import { readVolatile, resolveIpPoolSettings, type IpPoolSettings } from './ip-pool-settings/namespace.ts'
 import { stateDir } from './paths.ts'
 import { RelaySupervisor, type RelayStatus } from './relay/supervisor.ts'
 
@@ -161,13 +161,22 @@ function applyAdapter(
   /** Pool state for the status file, read at write time (never captured). */
   const poolDiagnostics = (): Record<string, unknown> => {
     const runtime = ipPool?.runtime ?? null
+    const assembly = ipPool?.lastAssemblyError() ?? null
     return {
       ready: runtime !== null,
       enabled: runtime?.installer.enabled ?? false,
+      // The switch as SAVED. `enabled` above is the runtime: a pool that was
+      // never switched on and one switched on but never assembled both read
+      // `ready:false, enabled:false`; only this field separates them.
+      settingsEnabled: (ipPool?.settings() ?? resolveIpPoolSettings(readIpPool())).enabled,
+      assemblyError: assembly?.message ?? '',
+      assemblyFailedAt: assembly?.at ?? 0,
       deferredReason: runtime?.installer.deferredReason ?? '',
       composedUnder: runtime?.installer.composedUnder ?? '',
       exits: runtime === null ? 0 : runtime.pool.snapshot().total,
       singbox: runtime?.singboxState() ?? null,
+      // Synchronous wiring failure only (the pool was never constructed):
+      // asynchronous assembly failures land in `assemblyError` above.
       ...(ipPoolError === null ? {} : { wiringError: ipPoolError }),
     }
   }
@@ -193,6 +202,15 @@ function applyAdapter(
       ),
       'utf8',
     ).catch(() => {})
+  }
+  /**
+   * Rewrite the file now instead of waiting for the 30 s tick: an assembly
+   * failure is the one pool event whose whole point is being readable after
+   * the fact. Before the first catalog round there is no snapshot to write,
+   * and that round's own write already carries `pool.assemblyError`.
+   */
+  const flushStatus = (): void => {
+    if (lastStatus !== null) writeStatus(lastStatus, lastFailure)
   }
 
   /**
@@ -323,6 +341,9 @@ function applyAdapter(
       // The host registry's view, read per modal open (never cached here): it
       // is the early warning for a dsh upgrade, not the wire's truth.
       registeredTools: () => registeredToolList(toolsService),
+      // The assembly runs after this call returns, so the status file is the
+      // only place its failure can be read back — refresh it immediately.
+      onAssemblyError: flushStatus,
       // Read per probe, not captured: the relay can restart onto another port.
       relayBaseUrl: () => relay.baseUrl,
     })

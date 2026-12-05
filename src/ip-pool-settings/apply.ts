@@ -28,6 +28,12 @@ export interface IpPoolController {
   runtime: IpPoolRuntime | null
   /** Current effective settings value (defaults filled). */
   settings(): IpPoolSettings
+  /**
+   * Why the last assembly attempt failed (null = it did not). Assembly is
+   * asynchronous, so the reason cannot ride the caller's synchronous wiring
+   * error; it lives here and is read when the status is built.
+   */
+  lastAssemblyError(): { message: string; at: number } | null
   /** The plugin config object shape consumed by reconfigure. */
   asConfig(value: IpPoolSettings): OrdinaryPluginConfig & { ipPool: ReturnType<typeof toIpPoolConfig> }
 }
@@ -70,14 +76,21 @@ export function applyIpPoolSettings(
     toolCatalog?: ToolCatalog
     /** The host registry's tools, read per open (the upgrade early warning). */
     registeredTools?: () => Array<{ name: string; description: string }>
+    /**
+     * Called once per failed assembly, so the status file is rewritten without
+     * waiting for the next catalog refresh (the 30 s tick).
+     */
+    onAssemblyError?: (error: { message: string; at: number }) => void
   } = {},
 ): IpPoolController {
   const assemble = deps.assemble ?? defaultAssemble(deps.relayBaseUrl)
   let disposed = false
   let starting: Promise<void> | undefined
+  let assemblyError: { message: string; at: number } | null = null
   const controller: IpPoolController = {
     runtime: null,
     settings: () => resolveIpPoolSettings(readIpPool()),
+    lastAssemblyError: () => assemblyError,
     asConfig: (value) => ({ ...ordinary, ipPool: toIpPoolConfig(value) }),
   }
 
@@ -86,9 +99,28 @@ export function applyIpPoolSettings(
     if (disposed || controller.runtime !== null) return
     if (starting !== undefined) return starting
     starting = (async () => {
-      const runtime = await assemble(controller.asConfig(controller.settings()), logger)
-      if (disposed) await runtime?.dispose()
-      else controller.runtime = runtime
+      try {
+        const runtime = await assemble(controller.asConfig(controller.settings()), logger)
+        if (disposed) await runtime?.dispose()
+        else controller.runtime = runtime
+        // A null runtime is startIpPool's own "no undici" exit: it logged a
+        // warn and returned, so without recording it here the switch reads
+        // "on" while nothing runs — the exact silence this field removes.
+        assemblyError = controller.runtime !== null || disposed
+          ? null
+          : { message: 'startIpPool returned no runtime (see the log)', at: Date.now() }
+      } catch (err) {
+        assemblyError = {
+          message: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+          at: Date.now(),
+        }
+        logger.error(`oc2dsh: ip pool start failed: ${err instanceof Error ? err.message : String(err)}`)
+      }
+      if (assemblyError !== null) {
+        // Diagnostics must never break the pool: a throwing listener would
+        // reject the shared `starting` promise every later commit awaits.
+        try { deps.onAssemblyError?.(assemblyError) } catch { /* ignore */ }
+      }
     })()
     try { await starting } finally { starting = undefined }
   }
@@ -102,11 +134,15 @@ export function applyIpPoolSettings(
     if (disposed) return
     const rt = controller.runtime
     if (value.enabled && rt === null) {
-      void ensureRuntime()
-        .then(() => controller.runtime?.reconfigure(controller.asConfig(controller.settings())))
-        .catch((err) => {
-          logger.warn(`oc2dsh: ip pool start failed: ${err instanceof Error ? err.message : String(err)}`)
-        })
+      // ensureRuntime records its own failure (and logs it at error level), so
+      // there is nothing to catch here — the reconfigure only runs on success.
+      void ensureRuntime().then(() => {
+        if (controller.runtime === null) return
+        return controller.runtime.reconfigure(controller.asConfig(controller.settings()))
+          .catch((err) => {
+            logger.warn(`oc2dsh: ip pool live re-apply failed: ${err instanceof Error ? err.message : String(err)}`)
+          })
+      })
       return
     }
     if (rt !== null) {
@@ -252,6 +288,10 @@ export function applyIpPoolSettings(
       const handlers = makeBridgeHandlers(
         () => controller.runtime,
         () => ({
+          // The PERSISTED switch, beside the runtime state the modal already
+          // shows: "never switched on" and "switched on but never assembled"
+          // only differ here.
+          enabled: controller.settings().enabled,
           pinnedStrict: controller.settings().pinnedStrict,
           // Report the router's OWN host list (the resolved value), not the
           // settings snapshot: an untouched settings list reads [] while the
@@ -299,6 +339,8 @@ export function applyIpPoolSettings(
           sessionTitles: async (ids: readonly string[]) =>
             sessionTitles !== undefined ? sessionTitles(ids) : new Map<string, string>(),
           runSince: () => Date.now() - Math.round(process.uptime() * 1000),
+          // The asynchronous assembly failure, read per request.
+          assemblyError: () => controller.lastAssemblyError(),
           // The 工具名录 tab: the known-tools catalogue and the registry join.
           toolCatalog: deps.toolCatalog,
           registeredTools: deps.registeredTools,

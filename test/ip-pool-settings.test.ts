@@ -239,6 +239,20 @@ test('status view separates a deferred router from a missing runtime', () => {
   assert.equal(missing.runtimeReady, false)
   assert.equal(missing.enabled, false)
   assert.equal(missing.deferredReason, '')
+  // "Never switched on" and "switched on but never assembled" are the same
+  // runtime picture; only settingsEnabled + the assembly record tell them apart.
+  assert.equal(missing.settingsEnabled, false, 'no settings value passed = schema default off')
+  assert.equal(missing.assemblyError, '')
+  assert.equal(missing.assemblyFailedAt, 0)
+
+  const switchedOn = buildStatusView(null, true, ['opencode.ai'], {
+    settingsEnabled: true,
+    assemblyError: { message: 'Error: undici unavailable', at: 1_700_000_000_000 },
+  })
+  assert.equal(switchedOn.settingsEnabled, true)
+  assert.equal(switchedOn.runtimeReady, false)
+  assert.equal(switchedOn.assemblyError, 'Error: undici unavailable')
+  assert.equal(switchedOn.assemblyFailedAt, 1_700_000_000_000)
 })
 
 test('status view groups exits by state, 冷却中 last', () => {

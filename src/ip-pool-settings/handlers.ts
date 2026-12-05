@@ -63,6 +63,12 @@ export type ListLiveModels = () => string[]
 export function makeBridgeHandlers(
   runtime: () => IpPoolRuntime | null,
   settings: () => {
+    /**
+     * The persisted switch value, reported beside the runtime state. Optional
+     * so a host adapter (and the tests) that predates the distinction still
+     * builds; absent reads as "not saved on", which is the schema default.
+     */
+    enabled?: boolean
     pinnedStrict: boolean
     proxyHosts: string[]
     proxyPathPrefixes?: string[]
@@ -82,6 +88,11 @@ export function makeBridgeHandlers(
     runSince?: () => number
     /** The tool catalogue behind the 工具名录 tab (absent = no tab data). */
     toolCatalog?: ToolCatalog
+    /**
+     * The controller's last failed assembly. Read per request: the assembly
+     * finishes after the settings commit (or never), so it cannot be captured.
+     */
+    assemblyError?: () => { message: string; at: number } | null
     /** The host registry's tools, read per open (the upgrade early warning). */
     registeredTools?: () => Array<{ name: string; description: string }>
     /**
@@ -121,6 +132,8 @@ export function makeBridgeHandlers(
           projectOf: deps.projectOf,
           sessionTitles,
           runSince: deps.runSince?.(),
+          settingsEnabled: current.enabled ?? false,
+          assemblyError: deps.assemblyError?.() ?? null,
         }),
       }
     },

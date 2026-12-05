@@ -245,6 +245,19 @@ buffer — i.e. invisible. `~/.dsh/oc2dsh/adapter-status.json` answers it now:
 - `pool.ready` false → the pool never assembled: `applyIpPoolSettings()` threw
   and `pool.wiringError` carries the message (index.ts catches it so the
   provider route survives, which is exactly why it used to vanish).
+- `pool.settingsEnabled` is the SAVED switch (`ipPool.enabled`), while
+  `pool.enabled` is the runtime. `ready:false, enabled:false` covers both "the
+  operator never switched it on" and "it was switched on but nothing
+  assembled"; only these two fields together tell them apart, and the stats
+  modal now keys its sentence on `settingsEnabled` rather than asserting the
+  switch from a runtime flag (a Windows report read the second state as the
+  first and pointed at `wiringError`, which cannot describe it).
+- `pool.assemblyError` / `pool.assemblyFailedAt` carry the ASYNCHRONOUS
+  assembly failure — the path in `apply.ts` that used to keep the reason in a
+  single `logger.warn` and therefore never reached the file. It is cleared by
+  the next successful assembly, and the file is rewritten as soon as it is
+  recorded (no wait for the 30 s tick). `wiringError` keeps its narrow meaning:
+  the synchronous wiring threw, so no controller exists at all.
 - `pool.ready` true with `pool.enabled` false → the routing layer yielded (R1):
   `pool.deferredReason` names the foreign dispatcher. That is now the
   REPLACE-style case only (dsh-http-proxy, dsh-llm-proxy), or a composer that
@@ -258,7 +271,7 @@ buffer — i.e. invisible. `~/.dsh/oc2dsh/adapter-status.json` answers it now:
   configured child that died — the subscription nodes can serve while routing
   is off, and vice versa, so one flag never answers the other.
 
-The stats modal renders those four separately, so the local-only exit table
+The stats modal renders those separately, so the local-only exit table
 (exit rows are filtered when the pool is off) no longer reads as "the pool is
 switched off".
 
