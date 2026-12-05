@@ -414,9 +414,9 @@ export const GATE_TOOL_ALIASES: Record<string, string> = { shell: 'bash' }
  *    alone — schema, description, tool count and body size were each ruled out
  *    (152 synthetic tools / 35 KB and 40 real schemas / 131 KB both pass).
  *  - every other entry moves a host name onto the OFFICIAL client's vocabulary
- *    where the meaning is the same, so the wire speaks one dialect: `webfetch`,
- *    `question` and `execute` are what the captured 2.3.0 client ships, and a
- *    name it has never sent is one more thing a future refusal can key on.
+ *    where the meaning is the same, so the wire speaks one dialect: `webfetch`
+ *    and `execute` are what the captured 2.3.0 client ships, and a name it has
+ *    never sent is one more thing a future refusal can key on.
  *
  * Names with no honest counterpart keep their spelling here and, where this
  * plugin ships a different one, in {@link DEFAULT_WIRE_SPELLINGS}: that table is
@@ -453,7 +453,6 @@ export const WIRE_TOOL_RENAMES: Record<string, string> = {
   read_image: 'image_read',
   working_directory: 'cwd',
   // the official vocabulary, where the two tools mean the same thing
-  ask_user_question: 'question',
   web_fetch: 'webfetch',
   workflow: 'execute',
   // keeps the client name out of the wire vocabulary; its description rides the
@@ -484,12 +483,16 @@ export const CLIENT_TOOL_DESCRIPTIONS: Record<string, string> = {
  * spelling decision kept only in 工具名录 is machine state — one fresh state
  * directory, one reinstall or one other machine and the wire silently reverts.
  *
- * The task-timeline family carries a `task_` prefix, and `web_search` takes
- * `websearch` — the same no-underscore dialect `web_fetch` -> `webfetch`
- * already uses. An operator override still wins over both, and the old spelling
- * keeps resolving in a reply ({@link TOOL_NAME_ALIASES}).
+ * `web_search` takes `websearch`, the same no-underscore dialect `web_fetch` ->
+ * `webfetch` already uses; the task-timeline family takes a `task_` prefix; and
+ * two host names carry a spelling this plugin ships for them
+ * (`ask_user_question` -> `ask_question`, `cordis_inspect` ->
+ * `engine_inspect`). An operator override still wins over every default, and the
+ * old spelling keeps resolving in a reply ({@link TOOL_NAME_ALIASES}).
  */
 export const DEFAULT_WIRE_SPELLINGS: Record<string, string> = {
+  ask_user_question: 'ask_question',
+  cordis_inspect: 'engine_inspect',
   web_search: 'websearch',
   timeline_tree: 'task_timeline_tree',
   timeline_tasks: 'task_timeline_tasks',

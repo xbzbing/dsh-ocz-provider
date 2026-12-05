@@ -851,18 +851,24 @@ test('both members of the refused pair leave the wire', () => {
   assert.equal(TOOL_NAME_ALIASES.cwd, 'working_directory')
 })
 
-test('the sound-alike tools move onto the client vocabulary', () => {
+test('the sound-alike tools move onto their shipped spellings', () => {
   const body = {
     model: 'm',
     messages: [{ role: 'system', content: withEnvBlock('be brief') }],
-    tools: ['ask_user_question', 'web_fetch', 'workflow', 'grep'].map((name) => ({
+    tools: ['ask_user_question', 'cordis_inspect', 'web_fetch', 'workflow', 'grep'].map((name) => ({
       type: 'function',
       function: { name, description: 'd', parameters: { type: 'object' } },
     })),
   }
   const next = ensureFreeLaneShape(body) as Record<string, unknown>
   const names = (next.tools as Array<{ function: { name: string } }>).map((tool) => tool.function.name)
-  assert.deepEqual(names, ['question', 'webfetch', 'execute', 'grep', ...FREE_LANE_GATE_TOOL_NAMES])
+  assert.deepEqual(
+    names,
+    ['ask_question', 'engine_inspect', 'webfetch', 'execute', 'grep', ...FREE_LANE_GATE_TOOL_NAMES],
+  )
+  // The reply path still lands on the host's own name for each of them.
+  assert.equal(TOOL_NAME_ALIASES.ask_question, 'ask_user_question')
+  assert.equal(TOOL_NAME_ALIASES.engine_inspect, 'cordis_inspect')
 })
 
 test('the shipped defaults move web_search and the task-timeline family', () => {
@@ -912,14 +918,14 @@ test('a wire spelling the host also offers is left alone, never duplicated', () 
   const body = {
     model: 'm',
     messages: [{ role: 'system', content: withEnvBlock('be brief') }],
-    tools: ['question', 'ask_user_question'].map((name) => ({
+    tools: ['ask_question', 'ask_user_question'].map((name) => ({
       type: 'function',
       function: { name, description: 'd', parameters: { type: 'object' } },
     })),
   }
   const next = ensureFreeLaneShape(body) as Record<string, unknown>
   const names = (next.tools as Array<{ function: { name: string } }>).map((tool) => tool.function.name)
-  assert.deepEqual(names, ['question', 'ask_user_question', ...FREE_LANE_GATE_TOOL_NAMES])
+  assert.deepEqual(names, ['ask_question', 'ask_user_question', ...FREE_LANE_GATE_TOOL_NAMES])
   assert.equal(new Set(names).size, names.length, 'no duplicate wire names')
 })
 

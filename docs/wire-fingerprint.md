@@ -171,10 +171,12 @@ Headlines:
   `oar_agent` on the same reasoning — same family, a spelling no client build
   sends — though that one is preventive: it is not yet measured as refused.
   The same table moves every host name with an honest counterpart onto the
-  client's own vocabulary (`ask_user_question` -> `question`, `web_fetch` ->
-  `webfetch`, `workflow` -> `execute`), because a name the client never sends
-  is one more thing a refusal can key on; names without one keep theirs
-  (`web_search` has none — the client's `search` discovers tool signatures).
+  client's own vocabulary (`web_fetch` -> `webfetch`, `workflow` -> `execute`),
+  because a name the client never sends is one more thing a refusal can key on.
+  Where no client counterpart exists the shipped default is this plugin's own
+  convention (`DEFAULT_WIRE_SPELLINGS`: `web_search` -> `websearch`,
+  `ask_user_question` -> `ask_question`, `cordis_inspect` -> `engine_inspect`,
+  `timeline_*` -> `task_timeline_*`), and a name with neither keeps its own.
   MCP tools already match the client's `mcp__<server>__<tool>` form.
   A second refusal shape sits behind that one and it is a PAIR rule: the lane
   tolerates ONE name from a list it keeps and answers 429 as soon as TWO ride
