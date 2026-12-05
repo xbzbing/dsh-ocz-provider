@@ -146,19 +146,20 @@ const form = settingsSchema.volatileForm(schema)
 assert.ok(form !== undefined, 'the host derives a live settings form for this entry')
 const rehydrated = new HostSchema(JSON.parse(JSON.stringify(form.toJSON())))
 for (const draft of [
-  { requestHeaders: {}, modelContextWindows: {}, ipPool: { enabled: false } },
+  { zenClientVersion: '', modelContextWindows: {}, ipPool: { enabled: false } },
   {
-    requestHeaders: { 'User-Agent': 'host-form-test' },
+    zenClientVersion: '2.4.5',
     modelContextWindows: { 'big-pickle': 1048576 },
     ipPool: { enabled: false, manual: ['http://127.0.0.1:7897'] },
   },
 ]) {
   assert.doesNotThrow(() => rehydrated(settingsSchema.projectForm(form, draft)), 'the browser form must decode the stored value')
 }
-// The schema is a plain dict, so the wire boundary is what filters managed and
-// malformed headers out of a hand-edited profile patch.
-const { sanitizeRequestHeaders } = await import(new URL('src/request-headers.ts', pluginRoot))
-assert.deepEqual(sanitizeRequestHeaders({ Host: 'elsewhere', Authorization: 'x', 'User-Agent': ' kept ' }), { 'user-agent': 'kept' })
+// The version node is a plain string, so the request boundary is what re-checks
+// what a hand-edited profile patch stored.
+const { sanitizeZenClientVersion } = await import(new URL('src/zen-client-version.ts', pluginRoot))
+assert.equal(sanitizeZenClientVersion(' 2.4.5 '), '2.4.5')
+assert.equal(sanitizeZenClientVersion('not-a-version'), '')
 const { sanitizeModelContextWindows } = await import(new URL('src/model-context.ts', pluginRoot))
 assert.deepEqual(
   sanitizeModelContextWindows({ 'big-pickle': 1048576, 'bad id': 1048576, 'too-small': 10 }),

@@ -13,7 +13,6 @@ import { Agent, setGlobalDispatcher } from 'undici'
 
 import { ZenAdapter } from '../src/adapter/zen-adapter.ts'
 import { fetchZenModels } from '../src/adapter/catalog.ts'
-import { opencodeUserAgent } from '../src/adapter/ids.ts'
 import { localEgressConnectOptions } from '../src/pool/local-family.ts'
 
 const MODEL = process.env.PROBE_MODEL ?? 'mimo-v2.6-flash-free'
@@ -85,7 +84,7 @@ const catalogWire: string[] = []
 const ids = await fetchZenModels(DEAD, (async (url: string | URL | Request) => {
   catalogWire.push(String(url))
   return realFetch(url as never)
-}) as typeof fetch, opencodeUserAgent(), CONSOLE)
+}) as typeof fetch, CONSOLE)
 console.log(`catalog — broken primary then the console rung: ${ids.length} models`)
 for (const url of catalogWire) console.log(`  ${url}`)
 

@@ -104,14 +104,14 @@ test('the plugin serves volatile settings nodes and the fiber needs only llm', a
 
   // Config is what DSH 0.1.7 reads to decide what is editable. Each editable
   // surface is its own TOP-LEVEL `.volatile()` node (`ipPool`,
-  // `requestHeaders`, `modelContextWindows`): dsh-settings' volatileForm()
+  // `zenClientVersion`, `modelContextWindows`): dsh-settings' volatileForm()
   // selects a node's whole plain schema, and a nested volatile is a
   // schemastery error. None may be a `.transform()` — see the AGENTS.md row on
   // callback-bearing schema nodes.
   const resolved = Config({})
   const ipPool = resolved.ipPool as unknown as { get(): unknown }
   assert.equal(typeof ipPool.get, 'function', 'ipPool is a volatile reference')
-  assert.equal(typeof (resolved.requestHeaders as unknown as { get(): unknown }).get, 'function', 'requestHeaders is a volatile reference')
+  assert.equal(typeof (resolved.zenClientVersion as unknown as { get(): unknown }).get, 'function', 'zenClientVersion is a volatile reference')
   assert.equal(typeof (resolved.modelContextWindows as unknown as { get(): unknown }).get, 'function', 'modelContextWindows is a volatile reference')
 })
 
@@ -190,19 +190,18 @@ test('an inject that never fires its callback does not block the route', async (
 })
 
 
-test('plugin entry reads committed request headers live and releases its reader on unload', async () => {
+test('plugin entry reads the committed client version live and releases its reader on unload', async () => {
   const h = host()
-  let value: Record<string, string> = { 'user-agent': 'first-agent' }
-  apply(h.base, { ...Config({}), ipPool: h.ipPool, requestHeaders: { get: () => value } })
+  let value = '2.4.4'
+  apply(h.base, { ...Config({}), ipPool: h.ipPool, zenClientVersion: { get: () => value } })
   try {
-    assert.equal(opencodeUserAgent(), 'first-agent')
-    value = { 'user-agent': 'second-agent', 'x-opencode-client': 'desktop' }
-    assert.equal(opencodeUserAgent(), 'second-agent')
+    assert.equal(opencodeUserAgent(), 'opencode/latest/2.4.4/cli')
+    value = '2.5.0'
+    assert.equal(opencodeUserAgent(), 'opencode/latest/2.5.0/cli')
     assert.equal(disguiseHeaders(deriveRequestIDs([]))['x-opencode-client'], 'cli', 'the client flag is plugin-owned')
-    value = {}
-    assert.match(opencodeUserAgent(), /^opencode\/latest\/\d+\.\d+\.\d+\/cli$/)
+    assert.equal(disguiseHeaders(deriveRequestIDs([]))['user-agent'], 'opencode/latest/2.5.0/cli')
   } finally { for (const dispose of h.effects) dispose() }
-  value = { 'user-agent': 'must-not-leak-after-disposal' }
+  value = '9.9.9'
   assert.match(opencodeUserAgent(), /^opencode\/latest\/\d+\.\d+\.\d+\/cli$/)
 })
 

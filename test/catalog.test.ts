@@ -3,7 +3,6 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
-import { opencodeUserAgent } from '../src/adapter/ids.ts'
 import { decodeModelsDev, decide, fetchZenModels, FREE_LANE_BLOCKLIST, isFreeModel, ModelCatalog, staticFreeModels } from '../src/adapter/catalog.ts'
 
 function price(input?: number, output?: number, deprecated = false, reasoning = false) {
@@ -322,7 +321,7 @@ test('start() fast-retries while the live catalog is empty, then settles into th
 
 test('fetchZenModels sends the anonymous CLI disguise and parses ids', async () => {
   const capture: { url?: string; init?: RequestInit } = {}
-  const ids = await fetchZenModels('https://opencode.ai/inference/', fakeFetch({ 'https://opencode.ai/inference/v1/models': zenBody }, capture), opencodeUserAgent())
+  const ids = await fetchZenModels('https://opencode.ai/inference/', fakeFetch({ 'https://opencode.ai/inference/v1/models': zenBody }, capture))
   assert.deepEqual(ids, ['qwen-free', 'paid-model', 'ghost-free', 'legacy-free'])
   assert.equal(capture.url, 'https://opencode.ai/inference/v1/models')
   const headers = new Headers(capture.init?.headers)
@@ -330,7 +329,7 @@ test('fetchZenModels sends the anonymous CLI disguise and parses ids', async () 
   assert.equal(headers.get('x-opencode-client'), 'cli')
   assert.ok(headers.get('user-agent')?.startsWith('opencode/'))
   await assert.rejects(
-    fetchZenModels('https://opencode.ai/inference', fakeFetch({ 'https://opencode.ai/inference/v1/models': { data: [] } }), opencodeUserAgent()),
+    fetchZenModels('https://opencode.ai/inference', fakeFetch({ 'https://opencode.ai/inference/v1/models': { data: [] } })),
     /empty list/,
   )
 })
@@ -621,7 +620,7 @@ test('fetchZenModels walks the ladder when the primary door refuses the listing'
     if (target.startsWith('https://primary.test/')) return new Response('refused', { status: 403 })
     return new Response(JSON.stringify(zenBody), { status: 200, headers: { 'content-type': 'application/json' } })
   }) as typeof fetch
-  const ids = await fetchZenModels('https://primary.test/', fetchImpl, opencodeUserAgent(), 'https://console.test/')
+  const ids = await fetchZenModels('https://primary.test/', fetchImpl, 'https://console.test/')
   assert.deepEqual(ids, ['qwen-free', 'paid-model', 'ghost-free', 'legacy-free'])
   assert.deepEqual(seen, ['https://primary.test/v1/models', 'https://console.test/v1/models'])
 })
@@ -632,7 +631,7 @@ test('fetchZenModels stops at the first door on a transport failure', async () =
     seen.push(String(url))
     throw new Error('fetch failed')
   }) as typeof fetch
-  await assert.rejects(fetchZenModels('https://primary.test', fetchImpl, opencodeUserAgent(), 'https://console.test'), /fetch failed/)
+  await assert.rejects(fetchZenModels('https://primary.test', fetchImpl, 'https://console.test'), /fetch failed/)
   assert.deepEqual(seen, ['https://primary.test/v1/models'], 'a socket error is the egress talking, not the door')
 })
 
@@ -661,7 +660,7 @@ test('a hung catalog fetch is aborted at the deadline and frees the refresh roun
 test('a body that stalls after the headers is cut by the same deadline', async () => {
   const stalled = (async () => new Response(new ReadableStream({ start() {} }), { status: 200 })) as typeof fetch
   const started = Date.now()
-  await assert.rejects(fetchZenModels('https://zen.test', stalled, opencodeUserAgent(), undefined, 20), /timed out/)
+  await assert.rejects(fetchZenModels('https://zen.test', stalled, undefined, 20), /timed out/)
   assert.ok(Date.now() - started < 1_000)
 })
 

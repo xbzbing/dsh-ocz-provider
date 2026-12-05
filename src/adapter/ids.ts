@@ -1,5 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { sanitizeRequestHeaders, type RequestHeaders } from '../request-headers.ts'
+import {
+  DEFAULT_ZEN_CLIENT,
+  DEFAULT_ZEN_CLIENT_VERSION,
+  sanitizeZenClientVersion,
+  zenUserAgentString,
+} from '../zen-client-version.ts'
 import { hostProject } from './project.ts'
 
 /**
@@ -318,112 +323,90 @@ export function resetSessionIDCache(): void {
   sessionCounter = 0
 }
 
+export { DEFAULT_ZEN_CLIENT, ZEN_UA_CHANNEL } from '../zen-client-version.ts'
+
 /**
- * The User-Agent override from plugin config (`userAgent`). Empty = the
- * built-in value below. Module state on purpose: the three senders (the chat
- * adapter, the model catalog and the pool's admission probes) all call
- * {@link opencodeUserAgent} at request time, so one setting moves every wire
- * request without threading it through four signatures.
+ * The version shipped in this build. Following a client upgrade means moving
+ * this constant only when the shipped default should change; an operator
+ * overrides it from the settings card, and every sender reads the value in
+ * force at request time.
  */
-let userAgentOverride = ''
-let readRequestHeaders: (() => RequestHeaders | undefined) | undefined
+export const ZEN_UA_VERSION = DEFAULT_ZEN_CLIENT_VERSION
+
+/**
+ * The client version in force, read from the volatile `zenClientVersion`
+ * setting on every request. Module state on purpose: the three senders (the
+ * chat adapter, the model catalog and the pool's admission probes) all call
+ * {@link opencodeUserAgent}, so one card edit moves every wire call without a
+ * restart or a rebuild.
+ */
+let readZenClientVersion: (() => string | undefined) | undefined
 
 /** Read the Loader's stable reference on each request, never cache a snapshot. */
-export function setRequestHeadersReader(reader: () => RequestHeaders | undefined): () => void {
-  readRequestHeaders = reader
-  return () => { if (readRequestHeaders === reader) readRequestHeaders = undefined }
+export function setZenClientVersionReader(reader: () => string | undefined): () => void {
+  readZenClientVersion = reader
+  return () => { if (readZenClientVersion === reader) readZenClientVersion = undefined }
 }
 
 /**
- * The built-in Zen User-Agent: the CLI client's 2.x shape,
- * `opencode/<channel>/<version>/cli`. Static extraction of the installed
- * Desktop shell and its bundled `opencode-cli` put the builder at
- * `opencode/${channel}/${version}/${name}`, where `name` is the SAME value
- * the client puts in its `x-opencode-client` header. The wire impersonates
- * the CLI only: the client flag is fixed to {@link DEFAULT_ZEN_CLIENT} and
- * no setting moves it (request-headers.ts manages that header).
- *
- * The version segment tracks the installed client; the rest of the
- * fingerprint (header set, tool pair, `<env>` block) is the captured 2.x
- * recipe, which the gate reads as a whole — the probe record is AGENTS.md.
- * Moving this string alone is NOT a generation mix; the 1.x shape was
- * `opencode/1.18.31 (<platform> <arch>; node<ver>)`.
+ * The version segment on the wire: the configured one when it parses, the
+ * built-in release otherwise. Only this segment moves with a client upgrade —
+ * the channel and the `cli` identity are what keep one request inside a single
+ * generation.
  */
-export const ZEN_UA_CHANNEL = 'latest'
-export const ZEN_UA_VERSION = '2.3.0'
-/** The only `x-opencode-client` value the wire ever carries. */
-export const DEFAULT_ZEN_CLIENT = 'cli'
+export function effectiveZenClientVersion(): string {
+  return sanitizeZenClientVersion(readZenClientVersion?.()) || DEFAULT_ZEN_CLIENT_VERSION
+}
 
-/** The built-in User-Agent (the CLI client identity). */
+/** The CLI client's 2.x User-Agent for the version in force. */
 export function zenUserAgent(): string {
-  return `opencode/${ZEN_UA_CHANNEL}/${ZEN_UA_VERSION}/${DEFAULT_ZEN_CLIENT}`
+  return zenUserAgentString(effectiveZenClientVersion())
 }
 
 /**
- * Case-insensitive header merge: a later set wins, and a differently-cased
- * spelling of the same name collapses instead of riding out twice (HTTP names
- * are case-insensitive). Live overrides already arrive lowercased from
- * `sanitizeRequestHeaders`; this gives caller-supplied base sets the same
- * behaviour.
+ * The fixed half of the disguise header set, for callers that send their own
+ * body shape (catalog, admission): the client's User-Agent plus the pinned
+ * client flag. Transport headers stay the caller's.
  */
-function mergeHeaders(...sets: RequestHeaders[]): RequestHeaders {
-  const merged: RequestHeaders = {}
-  for (const set of sets) {
-    for (const [name, value] of Object.entries(set)) {
-      const key = name.toLowerCase()
-      for (const existing of Object.keys(merged)) if (existing.toLowerCase() === key) delete merged[existing]
-      merged[key] = value
-    }
+/** One header under its final spelling: a differently-cased duplicate is replaced, never sent twice. */
+function setHeader(headers: Record<string, string>, name: string, value: string): void {
+  for (const existing of Object.keys(headers)) {
+    if (existing !== name && existing.toLowerCase() === name.toLowerCase()) delete headers[existing]
   }
-  return merged
+  headers[name] = value
 }
 
-/** Common merge for chat, catalog and admission; caller-owned transport headers stay intact. */
-export function zenRequestHeaders(base: RequestHeaders = {}): RequestHeaders {
-  const merged = mergeHeaders(
-    base,
-    // Lenient on purpose: the Config schema is a plain dict (a transform would
-    // break the settings form — see config.ts), so this is where a hand-edited
-    // profile patch is filtered down to safe, plugin-agnostic overrides.
-    sanitizeRequestHeaders(readRequestHeaders?.() ?? {}),
-  )
-  return {
-    // Built-in only: an explicit `user-agent` (the `userAgent` config field or a
-    // live settings override) sits in `merged` below and wins over this one.
-    'user-agent': userAgentOverride || zenUserAgent(),
-    ...merged,
-    // Pinned LAST: the impersonation is the CLI, so neither an override dict
-    // nor a caller-supplied base may move the client flag.
-    'x-opencode-client': DEFAULT_ZEN_CLIENT,
+const PINNED_HEADERS: ReadonlySet<string> = new Set(['user-agent', 'x-opencode-client'])
+
+export function zenRequestHeaders(base: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = {}
+  // Pinned: the impersonation is the CLI at the version in force, so a
+  // caller-supplied base cannot move either header — in any casing, and never
+  // as a second spelling beside the real one.
+  setHeader(headers, 'user-agent', zenUserAgent())
+  for (const [name, value] of Object.entries(base)) {
+    if (!PINNED_HEADERS.has(name.toLowerCase())) setHeader(headers, name, value)
   }
+  setHeader(headers, 'x-opencode-client', DEFAULT_ZEN_CLIENT)
+  return headers
 }
 
 /**
- * Set the configured User-Agent. Empty or whitespace restores the built-in
- * value, so a cleared field in a profile patch cannot put a blank header on
- * the wire.
- */
-export function setUserAgentOverride(value: string | undefined): void {
-  userAgentOverride = (value ?? '').trim()
-}
-
-/**
- * The User-Agent every Zen request carries: the built-in 2.x shape above
- * (`opencode/latest/<ZEN_UA_VERSION>/<client>`) unless the `userAgent` config
- * field or a live settings override names another string.
+ * The User-Agent every Zen request carries: the client's 2.x shape
+ * `opencode/latest/<version>/cli`, where `<version>` is
+ * {@link effectiveZenClientVersion} — the settings value, or the built-in
+ * release when the field is empty.
  *
  * The anonymous lane reads a whole FINGERPRINT — this header plus the
  * session/project/request id shapes and the tool definitions — so the two ways
- * to change it are: move THIS string alone, or move the recipe whole. The gate
- * does not pin the UA string: the built-in value, an installed app's branch
- * string (`opencode/1.19.0 (darwin 27.0.0; arm64)`) and upstream's 2.x shape
- * (`opencode/latest/2.0.29/cli`) all pass with this fingerprint held
- * constant. What is refused is mixing GENERATIONS inside one request — a 1.x
- * tool name (`bash`) beside 2.x ones, or the 1.x-only `x-opencode-request`
- * header inside this 2.x set ({@link disguiseHeaders}).
+ * to change it are: move the VERSION alone (a card edit; 2.3.0 / 2.4.4 / 2.4.5
+ * each answered 200 on 2026-12-05), or move the recipe whole. The gate does not
+ * pin the version string. What is refused is mixing GENERATIONS inside one
+ * request — a 1.x tool name (`bash`) beside 2.x ones, or the 1.x-only
+ * `x-opencode-request` header inside this 2.x set ({@link disguiseHeaders}).
  */
 export function opencodeUserAgent(): string {
-  return zenRequestHeaders()['user-agent']!
+  return zenUserAgent()
 }
 
 /** One trace per conversation, like the client's long-lived root span; bounded like the session cache. */

@@ -7,10 +7,10 @@ import { resolveIpPoolSettings } from '../src/ip-pool-settings/namespace.ts'
 test('resolveConfig fills defaults and keeps overrides', () => {
   const base = resolveConfig()
   assert.equal(base.refreshSeconds, defaults.refreshSeconds)
-  assert.equal(base.userAgent, undefined, 'no configured UA means the adapter keeps its built-in one')
-  const custom = resolveConfig({ refreshSeconds: 60, userAgent: 'opencode/1.19.0 (darwin 27.0.0; arm64)' })
+  assert.equal(base.zenClientVersion, undefined, 'no configured version means the built-in release')
+  const custom = resolveConfig({ refreshSeconds: 60, zenClientVersion: '2.4.5' })
   assert.equal(custom.refreshSeconds, 60)
-  assert.equal(custom.userAgent, 'opencode/1.19.0 (darwin 27.0.0; arm64)')
+  assert.equal(custom.zenClientVersion, '2.4.5')
 })
 
 test('the schema carries no child-process knobs', () => {

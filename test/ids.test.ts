@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { canonicalSessionID, conversationSeed, currentProjectID, deriveRequestIDs, disguiseHeaders, mintedMessageID, opencodeUserAgent, randomID, resetSessionIDCache, setUserAgentOverride, ZEN_UA_CHANNEL, ZEN_UA_VERSION, zenRequestHeaders, zenUserAgent } from '../src/adapter/ids.ts'
+import { canonicalSessionID, conversationSeed, currentProjectID, deriveRequestIDs, disguiseHeaders, effectiveZenClientVersion, mintedMessageID, opencodeUserAgent, randomID, resetSessionIDCache, setZenClientVersionReader, ZEN_UA_CHANNEL, ZEN_UA_VERSION, zenRequestHeaders, zenUserAgent } from '../src/adapter/ids.ts'
 
 test('randomID differs per call with the requested size', () => {
   const a = randomID('req', 16)
@@ -231,32 +231,46 @@ test('disguiseHeaders carries the CLI-identical correlation set', () => {
   assert.equal(headers['user-agent'], zenUserAgent())
 })
 
-test('the client flag is pinned to cli and an explicit user-agent still wins', () => {
-  // The impersonation is the CLI: neither a caller-supplied base header nor a
-  // differently-cased spelling may move the flag (request-headers.ts manages
-  // it out of the override dict).
+test('the client flag and the User-Agent are plugin-owned', () => {
+  // The impersonation is the CLI and its version comes from the setting: a
+  // caller-supplied base cannot move either header, in any casing.
   assert.equal(zenRequestHeaders({ 'x-opencode-client': 'desktop' })['x-opencode-client'], 'cli')
   assert.equal(zenRequestHeaders({ 'X-Opencode-Client': 'bogus' })['x-opencode-client'], 'cli')
   assert.equal(zenRequestHeaders({ 'x-opencode-client': 'desktop' })['user-agent'], `opencode/${ZEN_UA_CHANNEL}/${ZEN_UA_VERSION}/cli`)
-  // an explicit user-agent still wins over the built-in one
-  assert.equal(zenRequestHeaders({ 'user-agent': 'custom-agent' })['user-agent'], 'custom-agent')
+  assert.equal(zenRequestHeaders({ 'user-agent': 'custom-agent' })['user-agent'], `opencode/${ZEN_UA_CHANNEL}/${ZEN_UA_VERSION}/cli`)
+  // A differently-cased alias is REPLACED, not sent beside the pinned spelling:
+  // HTTP would fold the pair into one comma-joined value.
+  const mixed = zenRequestHeaders({ 'User-Agent': 'custom-agent', 'X-Opencode-Client': 'desktop', authorization: 'Bearer public' })
+  assert.deepEqual(Object.keys(mixed).filter((name) => name.toLowerCase() === 'user-agent'), ['user-agent'])
+  assert.deepEqual(Object.keys(mixed).filter((name) => name.toLowerCase() === 'x-opencode-client'), ['x-opencode-client'])
+  assert.equal(mixed['user-agent'], `opencode/${ZEN_UA_CHANNEL}/${ZEN_UA_VERSION}/cli`)
+  assert.equal(mixed['x-opencode-client'], 'cli')
+  assert.equal(mixed.authorization, 'Bearer public')
+  // The pinned pair keeps its wire position: first and last.
+  assert.deepEqual(Object.keys(mixed), ['user-agent', 'authorization', 'x-opencode-client'])
 })
 
-test('the configured user-agent override moves every header set, and clearing restores the built-in value', () => {
+test('the configured client version moves every header set, and clearing restores the built-in one', () => {
   const ids = deriveRequestIDs([{ role: 'user', content: 'hello' }])
   const builtIn = opencodeUserAgent()
   assert.match(builtIn, /^opencode\/latest\/\d+\.\d+\.\d+\/cli$/, 'the shipped value is the current client shape')
-  const override = 'custom-agent-2'
+  let version = '9.9.9'
+  const release = setZenClientVersionReader(() => version)
   try {
-    setUserAgentOverride(override)
-    assert.equal(opencodeUserAgent(), override, 'the override wins')
-    assert.equal(disguiseHeaders(ids)['user-agent'], override, 'the wire header set follows it')
-    // whitespace-only is "unset", never a blank header on the wire
-    setUserAgentOverride('   ')
+    assert.equal(effectiveZenClientVersion(), '9.9.9', 'the configured version wins')
+    assert.equal(opencodeUserAgent(), 'opencode/latest/9.9.9/cli')
+    assert.equal(disguiseHeaders(ids)['user-agent'], 'opencode/latest/9.9.9/cli', 'the wire header set follows it')
+    version = '8.0.0-beta.1'
+    assert.equal(effectiveZenClientVersion(), '8.0.0-beta.1', 'a pre-release tail parses')
+    // Anything that is not a version segment falls back instead of reaching the
+    // wire: only the strict parse at the editor, never a hand-edited patch.
+    version = 'not-a-version'
     assert.equal(opencodeUserAgent(), builtIn)
+    version = ''
+    assert.equal(opencodeUserAgent(), builtIn, 'empty means the built-in release')
   } finally {
-    setUserAgentOverride('')
+    release()
   }
-  assert.equal(opencodeUserAgent(), builtIn, 'a cleared setting leaves the shipped value in force')
+  assert.equal(opencodeUserAgent(), builtIn, 'a released reader leaves the shipped value in force')
   assert.equal(disguiseHeaders(ids)['user-agent'], builtIn, 'and so does every header set built after it')
 })

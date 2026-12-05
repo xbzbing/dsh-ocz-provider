@@ -52,7 +52,7 @@ const reactUrl = moduleUrl([
 const components = moduleUrl([
   'SettingsForm', 'Switch', 'IconChevronDownOutlineRegular', 'ExitTable', 'LocalFamilyPicker',
   'ProbeGroup', 'SchedulingGroup', 'SourcesGroup', 'UsageGroup', 'ModelContextEditor',
-  'OverviewBar', 'RequestHeadersEditor', 'SettingsTabs',
+  'OverviewBar', 'SettingsTabs', 'TextField',
 ].map(name => `export function ${name}() {}`).join('\n'))
 const stylesUrl = moduleUrl('export default {}')
 const imports = new Map([
@@ -62,11 +62,11 @@ const imports = new Map([
   ['./bridge-client.ts', moduleUrl('export const postBridge = async () => ({ ok: false }); export function bridgeErrorText() {} export function exitAction() {} export function probeAction() {}')],
   ['./usePoolStatus.ts', moduleUrl('export function usePoolStatus() { return { status: null, error: null, refresh: async () => {} } }')],
 ])
-for (const path of ['./ExitTable.tsx', './fields/LocalFamilyPicker.tsx', './groups/ProbeGroup.tsx', './groups/SchedulingGroup.tsx', './groups/SourcesGroup.tsx', './groups/UsageGroup.tsx', './ModelContextEditor.tsx', './OverviewBar.tsx', './RequestHeadersEditor.tsx', './SettingsTabs.tsx']) {
+for (const path of ['./ExitTable.tsx', './fields/LocalFamilyPicker.tsx', './fields/TextField.tsx', './groups/ProbeGroup.tsx', './groups/SchedulingGroup.tsx', './groups/SourcesGroup.tsx', './groups/UsageGroup.tsx', './ModelContextEditor.tsx', './OverviewBar.tsx', './SettingsTabs.tsx']) {
   imports.set(path, components)
 }
 const cardUrl = new URL('../src/client/IpPoolCard.tsx', import.meta.url)
-for (const path of ['./form-model.ts', './settings-navigation.ts', './settings-writes.ts', './ProviderIcon.ts', '../model-context.ts', '../request-headers.ts']) {
+for (const path of ['./form-model.ts', './settings-navigation.ts', './settings-writes.ts', './ProviderIcon.ts', '../model-context.ts', '../zen-client-version.ts']) {
   imports.set(path, new URL(path, cardUrl).href)
 }
 function compile(source: string): string {

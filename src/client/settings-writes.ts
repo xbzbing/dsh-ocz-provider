@@ -1,13 +1,13 @@
 import { parseModelContextWindows, type ModelContextWindows } from '../model-context.ts'
-import { parseRequestHeaders, type RequestHeaders } from '../request-headers.ts'
+import { parseZenClientVersion } from '../zen-client-version.ts'
 
-/** Header edits live at the entry root, alongside (never inside) ipPool. */
-export function requestHeadersWriteOps(text: string, current: RequestHeaders, base: RequestHeaders) {
-  const write = fieldWrite('requestHeaders', parseRequestHeaders(text), current, base)
+/** Version edits live at the entry root, alongside (never inside) ipPool. */
+export function zenClientVersionWriteOps(text: string, current: string, base: string) {
+  const write = fieldWrite('zenClientVersion', parseZenClientVersion(text), current, base)
   if (!write) return []
   return [write.op === 'unset'
-    ? { op: 'unset' as const, path: ['requestHeaders'] }
-    : { op: 'set' as const, path: ['requestHeaders'], value: write.value }]
+    ? { op: 'unset' as const, path: ['zenClientVersion'] }
+    : { op: 'set' as const, path: ['zenClientVersion'], value: write.value }]
 }
 
 /** Context-window edits are their own root node too (never inside ipPool). */

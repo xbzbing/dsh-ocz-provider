@@ -7,7 +7,7 @@ test('validation reveals every group in its owning settings tab', () => {
     assert.equal(tabForGroup(group), 'routing')
   }
   assert.equal(tabForGroup('usage'), 'usage')
-  assert.equal(tabForGroup('headers'), 'advanced')
+  assert.equal(tabForGroup('version'), 'advanced')
   assert.equal(tabForGroup('models'), 'advanced')
 })
 

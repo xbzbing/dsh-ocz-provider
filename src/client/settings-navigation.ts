@@ -6,7 +6,7 @@ export type SettingsTab = typeof SETTINGS_TABS[number]
 /** Validation follows the group to its owning tab, including top-level rows. */
 export function tabForGroup(group: GroupId | null): SettingsTab {
   if (group === 'usage') return 'usage'
-  if (group === 'headers' || group === 'models') return 'advanced'
+  if (group === 'version' || group === 'models') return 'advanced'
   return 'routing'
 }
 

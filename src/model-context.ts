@@ -2,7 +2,7 @@
  * Per-model context-window overrides for the Zen lane (settings → 模型上下文),
  * one `model-id = <tokens>` entry per id whose models.dev `limit.context`
  * understates what the endpoint serves (the mimo case is covered by a built-in
- * override in adapter/catalog.ts). Like request-headers.ts this file is SHARED
+ * override in adapter/catalog.ts). Like zen-client-version.ts this file is SHARED
  * by the Host and the browser halves, so it must stay dependency-free (no node
  * imports); validation lives at both boundaries instead of the schema (a
  * callback-bearing `Config` node breaks the settings round trip): the editor

@@ -4,7 +4,6 @@ import { IpPoolConfigSchema, type IpPoolSettings, type VolatileRef } from './ip-
 import { MIN_CONTEXT_WINDOW, type ModelContextWindows } from './model-context.ts'
 import type { LocalIpFamily } from './pool/local-family.ts'
 import type { RelayConfig } from './relay/supervisor.ts'
-import { type RequestHeaders } from './request-headers.ts'
 
 export type { RelayConfig } from './relay/supervisor.ts'
 
@@ -29,20 +28,13 @@ export interface Opencode2dshConfig {
    */
   responsesBodyIdleMs?: number
   /**
-   * The User-Agent sent on every Zen request: chat, the model
-   * catalog refresh and the pool's admission probes. Empty = the built-in
-   * current-client shape (`opencode/latest/2.3.0/cli`; the client flag is
-   * pinned to `cli` and no setting moves it).
-   *
-   * The anonymous lane accepts a FINGERPRINT, not one string: this header
-   * travels with the session/project/request id shapes and the tool
-   * definitions, and mixing two generations answers 403. Change it only to a
-   * UA whose generation you can keep coherent (adapter/ids.ts
-   * `disguiseHeaders` holds the probe recipes).
+   * The client VERSION the Zen User-Agent reports (chat, the model catalog
+   * refresh and the pool's admission probes). Empty = the built-in release
+   * (`zen-client-version.ts` `DEFAULT_ZEN_CLIENT_VERSION`). Only this segment
+   * is configurable: the channel and the `cli` identity keep one request
+   * inside a single generation, which is what the lane fingerprints.
    */
-  userAgent?: string
-  /** Live Zen-only header overrides. Override userAgent when User-Agent is present. */
-  requestHeaders?: RequestHeaders
+  zenClientVersion?: string
   /**
    * Per-model context-window overrides (model id -> tokens), for ids whose
    * models.dev `limit.context` understates what the endpoint really serves
@@ -141,33 +133,16 @@ export function resolveConfig(config: Opencode2dshConfig = {}): ResolvedConfig {
  *  - `ipPool` is ONE `.volatile()` node, so the whole subtree is the settings
  *    form (nesting `.volatile()` deeper is a hard schemastery error, and
  *    per-field marks would fragment the card's form value into siblings).
- *  - `requestHeaders` and `modelContextWindows` are separate volatile
- *    dictionaries, read at request / model-resolution time.
+ *  - `zenClientVersion` and `modelContextWindows` are separate volatile
+ *    nodes, read at request / model-resolution time.
  *  - the remaining fields are ORDINARY configuration, which `volatileForm()`
- *    drops from the form; `userAgent` remains a profile-only field.
+ *    drops from the form.
  *
  * The reference is `dsh-llm-deepseek`'s `deepSeekConfigFields`.
  */
 /**
- * `requestHeaders` must stay a PLAIN dict — never a `.transform()`.
- *
- * dsh-settings rebuilds the served form from `Config.toJSON()` (`plainSchema`)
- * and serializes it a second time for the browser; a transform's `callback`
- * survives the first `toJSON()` but is dropped on that rebuild, so the
- * rehydrated node throws `callback is not a function`, the
- * `ConfigFormController.decode()` result is undefined, and the 配置 card never
- * leaves its loading state. Validation therefore lives at the editor
- * (`parseRequestHeaders`, strict) and at the request boundary
- * (`sanitizeRequestHeaders`, lenient), not in the schema;
- * `test/request-headers.test.ts` and `scripts/smoke-dsh-compat.mjs` guard the
- * round trip.
- */
-const RequestHeadersConfigSchema: Schema<RequestHeaders, RequestHeaders, 'volatile-defined'> =
-  Schema.dict(Schema.string()).default({}).volatile()
-
-/**
  * Per-model context windows, also a PLAIN dict for the same reason as
- * `requestHeaders`: no `.transform()` (or any callback) may survive into the
+ * `zenClientVersion`: no `.transform()` (or any callback) may survive into the
  * served form. Range/format validation lives in src/model-context.ts at the
  * editor and catalog boundaries; the schema only keeps the value a dictionary
  * of positive integers so the form still decodes a hand-edited profile.
@@ -179,7 +154,7 @@ const ModelContextWindowsConfigSchema: Schema<ModelContextWindows, ModelContextW
  * The Bun relay node, as a plain schemastery object. Ordinary config (not
  * volatile): it is a profile/yml knob, it changes when the operator installs
  * or moves bun, and it must not depend on the settings form round-tripping —
- * see the `requestHeaders` note above for what a callback-bearing node does to
+ * see the `zenClientVersion` note above for what a callback-bearing node does to
  * the whole configuration page.
  */
 const RelayConfigSchema: Schema<RelayConfig, RelayConfig, never> = Schema.object({
@@ -208,14 +183,13 @@ export const Config = Schema.object({
   /** Watchdog: ms of body-idle floor for Responses models (muse-spark-*). */
   responsesBodyIdleMs: Schema.number().step(1).min(1).max(600_000),
   /**
-   * The User-Agent sent on every Zen request. Ordinary config — the card
-   * does not edit it, the profile patch does. No `.default()`: the adapter
-   * owns the built-in CLI-identical string (ids.ts `opencodeUserAgent`), and
-   * duplicating it here would be a second source of truth for one header.
+   * The client version segment of the Zen User-Agent. Volatile: a settings
+   * save applies to the next Zen request without a restart. No `.transform()`
+   * (a callback-bearing node breaks the served form) and no bound in the
+   * schema — src/zen-client-version.ts validates at the editor (strict) and
+   * at every request (lenient).
    */
-  userAgent: Schema.string(),
-  /** A separate volatile field: edits apply to the next Zen request without restart. */
-  requestHeaders: RequestHeadersConfigSchema,
+  zenClientVersion: Schema.string().default('').volatile(),
   /**
    * Per-model context windows (model id -> tokens), served as their own
    * volatile node and read at model-resolution time. Empty = models.dev's
@@ -240,14 +214,14 @@ export const Config = Schema.object({
  * consumers read `.get()` at the moment they need a snapshot and never cache
  * the object it returned.
  */
-export interface ResolvedPluginConfig extends Omit<ResolvedConfig, 'ipPool' | 'requestHeaders' | 'modelContextWindows'> {
+export interface ResolvedPluginConfig extends Omit<ResolvedConfig, 'ipPool' | 'zenClientVersion' | 'modelContextWindows'> {
   ipPool: VolatileRef<IpPoolSettings>
-  requestHeaders: VolatileRef<RequestHeaders>
+  zenClientVersion: VolatileRef<string>
   modelContextWindows: VolatileRef<ModelContextWindows>
 }
 
 /** Every field except the volatile ip-pool and live-Zen references. */
-export type OrdinaryPluginConfig = Omit<ResolvedPluginConfig, 'ipPool' | 'requestHeaders' | 'modelContextWindows'>
+export type OrdinaryPluginConfig = Omit<ResolvedPluginConfig, 'ipPool' | 'zenClientVersion' | 'modelContextWindows'>
 
 /**
  * The ordinary half of a resolved config, for the call sites that reconfigure
@@ -255,6 +229,6 @@ export type OrdinaryPluginConfig = Omit<ResolvedPluginConfig, 'ipPool' | 'reques
  * would hand `startIpPool` the volatile reference where it expects values.
  */
 export function ordinaryConfig(config: ResolvedPluginConfig): OrdinaryPluginConfig {
-  const { ipPool: _ipPool, requestHeaders: _requestHeaders, modelContextWindows: _modelContextWindows, ...ordinary } = config
+  const { ipPool: _ipPool, zenClientVersion: _zenClientVersion, modelContextWindows: _modelContextWindows, ...ordinary } = config
   return ordinary
 }

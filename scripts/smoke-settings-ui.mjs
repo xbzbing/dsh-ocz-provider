@@ -37,7 +37,7 @@ const settings = {
     singbox: { path: 'sing-box' }, pinnedExitId: '', pinnedStrict: false, probeModels: [],
     probeContents: [], maxConcurrentProbes: 3, poolSize: 10, usageScope: 'total', proxyHosts: [],
   },
-  requestHeaders: {}, modelContextWindows: {},
+  zenClientVersion: '', modelContextWindows: {},
 }
 const totals = { requests: 42, inputTokens: 80000, outputTokens: 12000, cacheReadTokens: 4000, cacheWriteTokens: 0, totalTokens: 96000 }
 const status = {
@@ -147,20 +147,20 @@ try {
     assert.equal(await tabs.nth(1).getAttribute('aria-selected'), 'true')
     await page.keyboard.press('End')
     assert.equal(await tabs.nth(2).getAttribute('aria-selected'), 'true')
-    const headersGroup = page.locator('[data-group="headers"] button').first()
-    if (await headersGroup.getAttribute('aria-expanded') === 'false') await headersGroup.click()
-    await page.getByTestId('field-requestHeaders').fill('X-Example: settings-smoke')
+    const versionGroup = page.locator('[data-group="version"] button').first()
+    if (await versionGroup.getAttribute('aria-expanded') === 'false') await versionGroup.click()
+    await page.getByTestId('field-zenClientVersion').fill('2.4.5')
     await tabs.nth(0).click()
     await tabs.nth(2).click()
-    assert.equal(await page.getByTestId('field-requestHeaders').inputValue(), 'X-Example: settings-smoke')
+    assert.equal(await page.getByTestId('field-zenClientVersion').inputValue(), '2.4.5')
     await page.getByRole('button', { name: '保存', exact: true }).click()
     await page.getByText('已保存，立即生效', { exact: true }).waitFor()
-    assert.equal(await page.evaluate(() => window.__test.read().value.requestHeaders['x-example']), 'settings-smoke')
-    await page.getByTestId('field-requestHeaders').fill('Authorization: forbidden')
+    assert.equal(await page.evaluate(() => window.__test.read().value.zenClientVersion), '2.4.5')
+    await page.getByTestId('field-zenClientVersion').fill('latest')
     await page.getByRole('alert').waitFor()
     assert.equal(await tabs.nth(2).getAttribute('aria-selected'), 'true')
     assert.equal(await page.getByRole('button', { name: '保存', exact: true }).isDisabled(), true)
-    await page.getByTestId('field-requestHeaders').fill('X-Example: settings-smoke')
+    await page.getByTestId('field-zenClientVersion').fill('2.4.5')
     const modelGroup = page.locator('[data-group="models"] button').first()
     if (await modelGroup.getAttribute('aria-expanded') === 'false') await modelGroup.click()
     await page.evaluate(() => {
@@ -190,7 +190,7 @@ try {
     await writeFile(resolve(output, 'accessibility.txt'), a11y)
     await page.evaluate(() => window.__test.update({ writable: false }))
     await page.getByText('当前配置为只读，无法保存修改。', { exact: true }).waitFor()
-    assert.equal(await page.getByTestId('field-requestHeaders').isDisabled(), true)
+    assert.equal(await page.getByTestId('field-zenClientVersion').isDisabled(), true)
   }
   assert.deepEqual(errors, [], 'browser console must be clean')
   assert.ok(requests.every(row => row.method === 'POST'), 'bridge uses POST')

@@ -45,7 +45,7 @@ test('context windows are an editable volatile config node', () => {
   // Ordinary consumers never see the reference (or the field at all).
   const ordinary = ordinaryConfig(config as unknown as ResolvedPluginConfig)
   assert.equal('modelContextWindows' in ordinary, false)
-  assert.equal('requestHeaders' in ordinary, false)
+  assert.equal('zenClientVersion' in ordinary, false)
   assert.equal('ipPool' in ordinary, false)
 })
 

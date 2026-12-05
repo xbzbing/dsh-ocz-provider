@@ -10,7 +10,7 @@ const GROUP_DEFAULTS: Record<GroupId, boolean> = {
   scheduling: false,
   probe: false,
   usage: true,
-  headers: false,
+  version: false,
   models: false,
   exits: true,
 }

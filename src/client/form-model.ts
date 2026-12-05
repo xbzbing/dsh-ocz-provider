@@ -56,7 +56,7 @@ export interface FormState {
 export type FormField = keyof FormState
 
 /** The collapsible group ids, in display order. */
-export type GroupId = 'sources' | 'scheduling' | 'probe' | 'usage' | 'headers' | 'models' | 'exits'
+export type GroupId = 'sources' | 'scheduling' | 'probe' | 'usage' | 'version' | 'models' | 'exits'
 
 /** Which group shows each field; null = a top-level row outside every group. */
 export const FIELD_GROUP: Record<FormField, GroupId | null> = {

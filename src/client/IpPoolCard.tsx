@@ -7,8 +7,8 @@
  * and actions ride the plugin's own bridge (/status, /models, /probe, /exit).
  * Every setting applies live on save (docs/ip-pool.md §5).
  *
- * Pool edits use `['ipPool', <field>]`; Zen header overrides the separate
- * `['requestHeaders']` volatile dictionary, and per-model context windows the
+ * Pool edits use `['ipPool', <field>]`; the Zen client version its own
+ * `['zenClientVersion']` volatile node, and per-model context windows the
  * `['modelContextWindows']` node. All share one revision and save. Pins never
  * write settings directly: they go through the bridge's /exit action.
  */
@@ -28,6 +28,7 @@ import { ExitTable } from './ExitTable.tsx'
 import { Group, loadGroupState, GROUP_STATE_KEY, type GroupChrome } from './fields/Group.tsx'
 import { LocalFamilyPicker } from './fields/LocalFamilyPicker.tsx'
 import type { ProbeModelRow } from './fields/ModelPicker.tsx'
+import { TextField } from './fields/TextField.tsx'
 import {
   diffWrites, emptyForm, FIELD_GROUP, followServed, formFromValue, liveConflicts, pristineDraft,
   servedBase, servedSection, validateForm,
@@ -40,14 +41,13 @@ import { UsageGroup } from './groups/UsageGroup.tsx'
 import { ModelContextEditor } from './ModelContextEditor.tsx'
 import { OverviewBar } from './OverviewBar.tsx'
 import { ProviderIcon } from './ProviderIcon.ts'
-import { RequestHeadersEditor } from './RequestHeadersEditor.tsx'
 import { SettingsTabs } from './SettingsTabs.tsx'
 import { tabForGroup, type SettingsTab } from './settings-navigation.ts'
-import { modelContextWriteOps, poolWriteOps, requestHeadersWriteOps, usageScopeWriteOps } from './settings-writes.ts'
+import { modelContextWriteOps, poolWriteOps, usageScopeWriteOps, zenClientVersionWriteOps } from './settings-writes.ts'
 import type { ConfigPageForm, ConfigPathOp, IpPoolCardLocale, UsageScopeView } from './types.ts'
 import { usePoolStatus } from './usePoolStatus.ts'
 import { formatModelContextWindows, parseModelContextWindows, sanitizeModelContextWindows } from '../model-context.ts'
-import { formatRequestHeaders, normalizeRequestHeaders, parseRequestHeaders } from '../request-headers.ts'
+import { DEFAULT_ZEN_CLIENT_VERSION } from '../zen-client-version.ts'
 import styles from './form.module.css'
 
 export type { ConfigPageForm, ConfigPathOp, IpPoolCardLocale, IpPoolSettingsValue } from './types.ts'
@@ -112,10 +112,10 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
   const ready = snapshot?.status === 'ready'
   const [pool, setPool] = useState<PoolDraft>(() => pristineDraft(emptyForm()))
   const form = pool.draft
-  const [headersText, setHeadersText] = useState('')
+  const [versionText, setVersionText] = useState('')
   const [contextText, setContextText] = useState('')
-  const [headerConflict, setHeaderConflict] = useState(false)
-  const acceptedHeadersRef = useRef('')
+  const [versionConflict, setVersionConflict] = useState(false)
+  const acceptedVersionRef = useRef('')
   const [contextConflict, setContextConflict] = useState(false)
   const acceptedContextRef = useRef('')
   const [saving, setSaving] = useState(false)
@@ -170,19 +170,17 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
     }
   }, [snapshot?.status, snapshot?.value]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Follow external header saves only while pristine. A competing save must
-  // never turn an unrelated IP-pool edit into a stale header overwrite.
+  // Follow external version saves only while pristine. A competing save must
+  // never turn an unrelated IP-pool edit into a stale version overwrite.
   useEffect(() => {
     if (snapshot?.status !== 'ready') return
-    const next = formatRequestHeaders(normalizeRequestHeaders(snapshot.value?.requestHeaders ?? {}))
-    let draft = headersText
-    try { draft = formatRequestHeaders(parseRequestHeaders(headersText)) } catch { /* Keep invalid drafts editable. */ }
-    if (headersText === acceptedHeadersRef.current || draft === next) {
-      acceptedHeadersRef.current = next
-      setHeadersText(next)
-      setHeaderConflict(false)
-    } else if (next !== acceptedHeadersRef.current) {
-      setHeaderConflict(true)
+    const next = typeof snapshot.value?.zenClientVersion === 'string' ? snapshot.value.zenClientVersion : ''
+    if (versionText === acceptedVersionRef.current || versionText.trim() === next) {
+      acceptedVersionRef.current = next
+      setVersionText(next)
+      setVersionConflict(false)
+    } else if (next !== acceptedVersionRef.current) {
+      setVersionConflict(true)
     }
   }, [snapshot?.status, snapshot?.value]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -200,15 +198,17 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
 
   const conflicts = liveConflicts(pool)
   const writes = diffWrites(form, served, servedBase(snapshot))
-  let headerOps: ConfigPathOp[] = []
-  let headerFailure: ValidationFailure | null = headerConflict
-    ? { message: t('requestHeadersConflict'), group: 'headers' }
+  let versionOps: ConfigPathOp[] = []
+  let versionFailure: ValidationFailure | null = versionConflict
+    ? { message: t('zenVersionConflict'), group: 'version' }
     : null
   try {
-    headerOps = requestHeadersWriteOps(headersText,
-      normalizeRequestHeaders(snapshot?.value?.requestHeaders ?? {}),
-      normalizeRequestHeaders((snapshot?.base as Record<string, unknown> | undefined)?.requestHeaders ?? {}))
-  } catch { headerFailure = { message: t('requestHeadersInvalid'), group: 'headers' } }
+    versionOps = zenClientVersionWriteOps(versionText,
+      typeof snapshot?.value?.zenClientVersion === 'string' ? snapshot.value.zenClientVersion : '',
+      typeof (snapshot?.base as Record<string, unknown> | undefined)?.zenClientVersion === 'string'
+        ? String((snapshot?.base as Record<string, unknown>).zenClientVersion)
+        : '')
+  } catch { versionFailure = { message: t('zenVersionInvalid'), group: 'version' } }
   const conflictFailure: ValidationFailure | null = conflicts.length === 0
     ? null
     : { message: t('poolConflict', { field: conflicts.map((field) => t(FIELD_LABEL[field])).join(' · ') }), group: FIELD_GROUP[conflicts[0]!] }
@@ -224,12 +224,12 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
     )
   } catch { contextFailure = { message: t('modelContextInvalid'), group: 'models' } }
   const formFailure = validateForm(form)
-  const blocker = headerFailure ?? conflictFailure ?? contextFailure
+  const blocker = versionFailure ?? conflictFailure ?? contextFailure
   /** The field-level failure, only while it is the one on screen. */
   const shownFormFailure = blocker === null ? formFailure : null
   const validation = blocker
     ?? (formFailure === null ? null : { message: t(formFailure.reason), group: formFailure.group })
-  const dirty = writes.length > 0 || headerOps.length > 0 || contextOps.length > 0 || validation !== null
+  const dirty = writes.length > 0 || versionOps.length > 0 || contextOps.length > 0 || validation !== null
   /**
    * The master switch is a DRAFT until Save: an unmarked toggled-but-unsaved
    * switch reads as "the pool is enabled" while the host still has it off.
@@ -283,7 +283,7 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
       setError(validation?.message ?? t('saveError'))
       return
     }
-    if (writes.length === 0 && headerOps.length === 0 && contextOps.length === 0) {
+    if (writes.length === 0 && versionOps.length === 0 && contextOps.length === 0) {
       setSaved(true)
       setError(null)
       return
@@ -292,12 +292,12 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
     setError(null)
     try {
       const ok = await settings.mutate(
-        [...headerOps, ...contextOps, ...poolWriteOps(writes)],
+        [...versionOps, ...contextOps, ...poolWriteOps(writes)],
         snapshot.revision,
       )
       setSaved(ok)
       setError(ok ? null : t('saveError'))
-      if (ok && headerOps.length > 0) await refresh()
+      if (ok && versionOps.length > 0) await refresh()
     } catch (err) {
       setSaved(false)
       setError(err instanceof Error ? err.message : t('saveError'))
@@ -309,14 +309,14 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
   /** The shared SettingsForm discard: drop the draft, keep the served values. */
   const handleDiscard = (): void => {
     setPool(pristineDraft(servedForm))
-    const headers = formatRequestHeaders(normalizeRequestHeaders(snapshot?.value?.requestHeaders ?? {}))
-    acceptedHeadersRef.current = headers
-    setHeadersText(headers)
+    const version = typeof snapshot?.value?.zenClientVersion === 'string' ? snapshot.value.zenClientVersion : ''
+    acceptedVersionRef.current = version
+    setVersionText(version)
     const context = formatModelContextWindows(sanitizeModelContextWindows(snapshot?.value?.modelContextWindows ?? {}))
     acceptedContextRef.current = context
     setContextText(context)
     setContextConflict(false)
-    setHeaderConflict(false)
+    setVersionConflict(false)
     setSaved(false)
     setError(null)
     setActionError(null)
@@ -397,8 +397,9 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
     }
   }
 
-  const headersLineCount = headersText.split('\n').filter((line) => line.trim() !== '').length
-  const headersSummary = headersLineCount === 0 ? t('summaryHeadersDefault') : t('summaryHeadersCustom', { count: String(headersLineCount) })
+  const versionSummary = versionText.trim() === ''
+    ? t('summaryVersionDefault', { version: DEFAULT_ZEN_CLIENT_VERSION })
+    : versionText.trim()
   const contextLineCount = contextText.split('\n').filter((line) => line.trim() !== '').length
   const contextSummary = contextLineCount === 0
     ? t('summaryContextDefault')
@@ -560,14 +561,21 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
       <div className={styles.tabPanel} role="tabpanel" id={`${navigationId}-panel-advanced`}
         aria-labelledby={`${navigationId}-tab-advanced`} hidden={activeTab !== 'advanced'} tabIndex={0}>
       <p className={styles.panelHint}>{t('settingsAdvancedHint')}</p>
-      <Group id="headers" title={t('groupHeaders')} summary={headersSummary} {...chrome('headers')}>
-        <RequestHeadersEditor
-          text={headersText}
-          effectiveUserAgent={status?.zenUserAgent}
+      <Group id="version" title={t('groupVersion')} summary={versionSummary} {...chrome('version')}>
+        <TextField
+          label={t('zenVersionLabel')}
+          hint={t('zenVersionHint', { version: DEFAULT_ZEN_CLIENT_VERSION })}
+          value={versionText}
+          placeholder={DEFAULT_ZEN_CLIENT_VERSION}
+          testId="field-zenClientVersion"
+          width="medium"
           disabled={locked}
-          t={t}
-          onChange={(text) => { setSaved(false); setHeadersText(text) }}
+          invalid={versionFailure !== null}
+          onChange={(value) => { setSaved(false); setVersionText(value) }}
         />
+        <p className={styles.fieldHint} data-testid="zen-effective-user-agent" aria-live="polite">
+          {t('zenVersionEffective', { ua: status?.zenUserAgent ?? '' })}
+        </p>
       </Group>
 
       <Group id="models" title={t('groupModels')} summary={contextSummary} {...chrome('models')}>

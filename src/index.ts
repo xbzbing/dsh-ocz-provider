@@ -2,9 +2,8 @@ import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 
 import { ModelCatalog, defaultCachePath, type CatalogSnapshot } from './adapter/catalog.ts'
-import { opencodeUserAgent, setRequestHeadersReader, setUserAgentOverride } from './adapter/ids.ts'
+import { opencodeUserAgent, setZenClientVersionReader } from './adapter/ids.ts'
 import { hostProjectAsync } from './adapter/project.ts'
-import type { RequestHeaders } from './request-headers.ts'
 import { ZenAdapter, PROVIDER_ID } from './adapter/zen-adapter.ts'
 import { Config, ordinaryConfig, resolveConfig, type Opencode2dshConfig, type ResolvedPluginConfig } from './config.ts'
 import type { ModelContextWindows } from './model-context.ts'
@@ -23,8 +22,8 @@ import { RelaySupervisor, type RelayStatus } from './relay/supervisor.ts'
  * local port.
  *
  * Settings: the editable surface is exported as `Config` (`ipPool` volatile,
- * plus the `requestHeaders` / `modelContextWindows` dictionaries), served
- * under this entry's Loader id; there is no `ctx.settings.register()`.
+ * plus the `zenClientVersion` / `modelContextWindows` nodes), served under
+ * this entry's Loader id; there is no `ctx.settings.register()`.
  *
  * dispose(): stop timers/catalog. The cordis fiber disposal guarantees this
  * runs on plugin reload/unload and on DSH shutdown.
@@ -109,13 +108,12 @@ export function apply(ctx: PluginContext, config: ResolvedPluginConfig | Opencod
   // (no volatile reference); readVolatile copes with both spellings.
   const resolved = config as ResolvedPluginConfig
   const cfg = resolveConfig(config as Opencode2dshConfig)
-  // The Zen-lane User-Agent is ordinary config, but every sender reads it at
-  // request time (chat adapter, catalog refresh, admission probes), so it is
-  // applied here — before registration — and the first /models fetch already
-  // carries it. Empty restores the built-in CLI-identical value.
-  setUserAgentOverride(cfg.userAgent)
-  const releaseHeaders = setRequestHeadersReader(() => readVolatile<RequestHeaders>(resolved.requestHeaders))
-  if (typeof ctx.effect === 'function') ctx.effect.call(ctx, () => releaseHeaders)
+  // The Zen client version is volatile, but every sender reads it at request
+  // time (chat adapter, catalog refresh, admission probes), so the reader is
+  // registered here — before the adapter — and the first /models fetch already
+  // carries it. Empty falls back to the built-in release.
+  const releaseZenVersion = setZenClientVersionReader(() => readVolatile<string>(resolved.zenClientVersion))
+  if (typeof ctx.effect === 'function') ctx.effect.call(ctx, () => releaseZenVersion)
   // Cordis accepts disposal effects; readiness objects are invalid effects.
   applyAdapter(ctx, resolved, () => readVolatile<IpPoolSettings>(resolved.ipPool))
 }
@@ -228,8 +226,7 @@ function applyAdapter(
     refreshSeconds: cfg.refreshSeconds,
     cachePath: defaultCachePath(dataDir),
     // Read the volatile node on every model resolution (never cached here):
-    // a settings save applies to the next request without a restart, exactly
-    // like requestHeaders does for the wire.
+    // a settings save applies to the next request without a restart.
     contextWindows: () => readVolatile<ModelContextWindows>(config.modelContextWindows),
     onRefresh: (status, lastError) => {
       // The catalog refresh is the plugin's first background work in every

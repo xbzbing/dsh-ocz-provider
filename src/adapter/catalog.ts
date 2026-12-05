@@ -1,7 +1,7 @@
 import { readFile, rename, rm, writeFile, mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
-import { opencodeUserAgent, zenRequestHeaders } from './ids.ts'
+import { zenRequestHeaders } from './ids.ts'
 import { isOriginFailure, laneOrigins } from './lane.ts'
 import { sanitizeModelContextWindows, type ModelContextWindows } from '../model-context.ts'
 
@@ -391,7 +391,7 @@ export class ModelCatalog {
 
   async refreshZen(): Promise<void> {
     try {
-      const ids = await fetchZenModels(this.#zenBaseUrl, this.#fetch, opencodeUserAgent(), undefined, this.#fetchTimeoutMs)
+      const ids = await fetchZenModels(this.#zenBaseUrl, this.#fetch, undefined, this.#fetchTimeoutMs)
       this.#zen = new Set(ids)
       this.#updatedAt = this.#now()
       this.#lastError = ''
@@ -607,7 +607,6 @@ export async function fetchWithTimeout<T>(
 export async function fetchZenModels(
   zenBaseUrl: string,
   fetchImpl: typeof fetch,
-  userAgent: string,
   fallbackBaseUrl?: string,
   timeoutMs = FETCH_TIMEOUT_MS,
 ): Promise<string[]> {
@@ -620,7 +619,7 @@ export async function fetchZenModels(
   let lastError: Error | undefined
   for (const origin of origins) {
     try {
-      return await fetchModelsAt(origin, fetchImpl, userAgent, timeoutMs)
+      return await fetchModelsAt(origin, fetchImpl, timeoutMs)
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err))
       if (!isOriginFailure(lastError.message)) break
@@ -629,12 +628,11 @@ export async function fetchZenModels(
   throw lastError ?? new Error('no lane origin configured')
 }
 
-async function fetchModelsAt(zenBaseUrl: string, fetchImpl: typeof fetch, userAgent: string, timeoutMs: number): Promise<string[]> {
+async function fetchModelsAt(zenBaseUrl: string, fetchImpl: typeof fetch, timeoutMs: number): Promise<string[]> {
   const payload = await fetchWithTimeout(
     (signal) => fetchImpl(`${zenBaseUrl.replace(/\/+$/, '')}/v1/models`, {
       headers: zenRequestHeaders({
         authorization: 'Bearer public',
-        'user-agent': userAgent,
         accept: 'application/json',
       }),
       signal,

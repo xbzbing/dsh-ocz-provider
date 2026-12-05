@@ -84,19 +84,12 @@ dsh plugin --profile web add file:$PWD
 | --- | --- | --- |
 | `refreshSeconds` | `300` | 实时目录刷新间隔；定价元数据每 24 小时刷新。 |
 | `firstEventMs` / `bodyIdleMs` / `responsesBodyIdleMs` | `30000` / `120000` / `300000` | 插件 0.3.7 起支持：流存活超时，单位毫秒，取 `1` 到 `600000` 的整数。分别控制首事件等待、流中静默，以及 Responses 模型（`muse-spark-*`）的静默下限。冷启动慢时可调大 `firstEventMs`。不设置则使用默认值；修改后重启 DSH。 |
-| `userAgent` | 内置值 `opencode/latest/2.2.5/cli`（末段为客户端标识，插件恒发 `cli`） | 旧 profile UA 配置，供正式对话、目录刷新和准入探测使用；留空使用内置值。页面的 `requestHeaders` 中若有 `User-Agent`，优先使用页面值。修改此旧字段需重启或重新加载插件。 |
-| `requestHeaders` | `{}` | 在插件配置页的「Zen 请求头」区域编辑，每行一个 `Header-Name: value`。保存后对下一次正式对话、模型目录和准入探测生效，不依赖 IP 池开关。名称不区分大小写；鉴权、Cookie、HTTP 传输及正文格式头由插件管理。 |
+| `zenClientVersion` | 内置 `2.4.5` | Zen User-Agent 的版本段（`opencode/latest/<version>/cli`），正式对话、目录刷新和准入探测都用它。在插件页「高级 → Zen 客户端版本」编辑，留空使用内置值；只接受 `2.4.5` 这类版本号（可带 `-beta.1` 后缀）。频道 `latest` 与客户端标识 `cli` 由插件固定，不随配置变化。保存后对下一次请求生效，无需重启。 |
 | `modelContextWindows` | `{}` | 逐模型覆盖上下文长度（`模型 ID` → token 数），在插件配置页的「模型上下文」区域编辑，每行 `模型 ID = 1048576`。用于 models.dev 只声明 200K、而接口实际支持 1M 的模型；保存后对下一次请求生效，无需重启。范围 1024–16777216；留空使用 models.dev 声明值（内置仍覆盖 `mimo-v2.6-flash-free` = 1048576）。 |
 
-在 **设置 → 插件 → OpenCode Zen 插件配置** 的「Zen 请求头」里，可以填写：
+在 **设置 → 插件 → OpenCode Zen**（以及系统设置里的同名入口）的「高级 → Zen 客户端版本」里，填本机已装客户端的版本号，例如 `2.4.5`；页面会显示当前生效的完整 Zen User-Agent。留空恢复内置版本。频道 `latest` 与客户端标识 `cli` 由插件固定：填 `opencode/1.19.0 (darwin 27.0.0; arm64)` 这类整串不会被接受，因为门禁识别的是「单一代际的指纹」，1.x 形状的 UA 属于已退役配方。
 
-```http
-User-Agent: opencode/1.19.0 ai-sdk/provider-utils/4.0.23 runtime/node.js/24
-```
-
-这是本机 OpenCode 后端隔离实测的 Zen 请求头样本。页面会显示当前生效的 Zen User-Agent。清空编辑区并保存会恢复继承配置，默认仍沿用插件原有 UA，不自动切换指纹。请求头最多 32 个、总长最多 8192 字节，拒绝重复名称、空值及非法控制字符。客户端标识 `x-opencode-client` 由插件固定为 `cli`，与鉴权、Cookie、传输头同属托管头，编辑区填了也会被拒绝。只配置普通请求头，不在此存放凭据。
-
-校验发生在两个边界，而不是 schema 里：编辑区（`parseRequestHeaders`，严格，非法草稿直接拒绝保存）和每次请求（`sanitizeRequestHeaders`，宽松，静默丢弃非法或被插件托管的头）。`Config` 中的节点必须保持「无回调」——不能使用 `.transform()`：dsh-settings 会用 `Config.toJSON()` 重建配置表单并二次序列化，transform 的回调在这一步丢失，浏览器反序列化后校验会抛 `callback is not a function`，配置卡片将永远停在加载态（2026-10-15 实测：加入 Zen 请求头字段后整页不可见）。
+校验发生在两个边界，而不是 schema 里：编辑区（`parseZenClientVersion`，严格，非法草稿直接拒绝保存）和每次请求（`sanitizeZenClientVersion`，宽松，非法值回落到内置版本）。`Config` 中的节点必须保持「无回调」——不能使用 `.transform()`：dsh-settings 会用 `Config.toJSON()` 重建配置表单并二次序列化，transform 的回调在这一步丢失，浏览器反序列化后校验会抛 `callback is not a function`，配置卡片将永远停在加载态（2026-10-15 实测）。
 
 「模型上下文」区域解决的是元数据与实际能力不一致：models.dev 的 `limit.context` 有时只写 200K，而 Zen 接口对同一模型实际支持 1M（`mimo-v2.6-flash-free` 就属于这种情况，插件已内置覆盖）。这里按「模型 ID = token 数」逐行覆盖，例如：
 
