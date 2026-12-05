@@ -89,6 +89,8 @@ export function ExitStatsEntry({ wide, t }: ExitStatsEntryProps) {
   const [toolCatalog, setToolCatalog] = useState<ToolCatalogView | null>(null)
   const [toolBusy, setToolBusy] = useState(false)
   const [toolError, setToolError] = useState('')
+  /** A narrowed baseline needs the operator's yes before it replaces the only reference. */
+  const [recordAsk, setRecordAsk] = useState(false)
   const readTools = useCallback(async (signal?: AbortSignal): Promise<void> => {
     const reply = await toolCatalogAction<ToolCatalogView>({}, signal === undefined ? {} : { signal })
     if (reply.ok) {
@@ -106,10 +108,24 @@ export function ExitStatsEntry({ wide, t }: ExitStatsEntryProps) {
     if (reply.ok) {
       setToolCatalog(reply.value)
       setToolError('')
+      setRecordAsk(false)
+      return
+    }
+    // A narrowed set is a question, not a failure: refresh the counts the
+    // confirm quotes, then retry with `force` when the operator accepts.
+    if (reply.code === 'baseline-degraded') {
+      await readTools()
+      setRecordAsk(true)
+      setToolError('')
+      return
+    }
+    if (reply.code === 'baseline-empty') {
+      setRecordAsk(false)
+      setToolError(t('toolsRecordEmpty'))
       return
     }
     setToolError(reply.message)
-  }, [])
+  }, [readTools, t])
   useEffect(() => {
     if (!open || tab !== 'tools') return
     const controller = new AbortController()
@@ -444,6 +460,14 @@ export function ExitStatsEntry({ wide, t }: ExitStatsEntryProps) {
             t={t}
             busy={toolBusy}
             error={toolError === '' ? '' : bridgeErrorText({ code: '', message: toolError }, t('toolsError'))}
+            confirmRecord={recordAsk && toolCatalog !== null
+              ? t('toolsRecordConfirm', {
+                current: String(toolCatalog.observedCount),
+                baseline: String(toolCatalog.baselineCount),
+              })
+              : ''}
+            onConfirmRecord={() => { void writeTools({ action: 'record', force: true }) }}
+            onDismissRecord={() => setRecordAsk(false)}
             onSave={(name, wire, description) => {
               // Only the fields the operator actually filled, so an untouched
               // description keeps the built-in text instead of being frozen.

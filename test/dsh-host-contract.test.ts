@@ -17,7 +17,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { apply, inject, Config, type PluginContext } from '../src/index.ts'
+import { apply, inject, Config, registeredToolList, type PluginContext } from '../src/index.ts'
 import { resolveIpPoolSettings, type AnyIpPoolSection, type IpPoolSettings, type VolatileRef } from '../src/ip-pool-settings/namespace.ts'
 import { ModelCatalog } from '../src/adapter/catalog.ts'
 import { opencodeUserAgent, disguiseHeaders, deriveRequestIDs } from '../src/adapter/ids.ts'
@@ -203,4 +203,23 @@ test('the modelContextWindows node reaches resolveModel live', async () => {
   // Clearing the override falls back to the shipped default (no metadata).
   value = {}
   assert.equal(adapter.resolveModel('oc2dsh', 'big-pickle').context.contextWindow, 262144)
+})
+
+test('the registry read walks to the first seam that answers', () => {
+  const calls: string[] = []
+  const answer = (seam: string) => (): Array<{ name: string; description: string }> => {
+    calls.push(seam)
+    // Outside a turn `schemas()` answers empty, which must not end the walk.
+    return seam === 'schemas' ? [] : [{ name: 'read', description: 'read a file' }]
+  }
+  const rows = registeredToolList({ schemas: answer('schemas'), getAll: answer('getAll') })
+  assert.deepEqual(calls, ['schemas', 'getAll'])
+  assert.deepEqual(rows, [{ name: 'read', description: 'read a file' }])
+
+  // A host that only knows names still lists them, without text.
+  const names = registeredToolList({ names: () => ({ known: new Set(['read', 'write']) }) })
+  assert.deepEqual(names, [{ name: 'read', description: '' }, { name: 'write', description: '' }])
+
+  // Nothing readable and nothing throwing still answers [].
+  assert.deepEqual(registeredToolList({ schemas: () => { throw new Error('no root') } }), [])
 })

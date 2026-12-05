@@ -45,6 +45,10 @@ export interface ToolCatalogPanelProps {
   busy: boolean
   /** Failure text for the last action; '' hides the line. */
   error: string
+  /** Localized question shown when 录入基线 would replace a fuller baseline; '' = closed. */
+  confirmRecord: string
+  onConfirmRecord(): void
+  onDismissRecord(): void
   onSave(name: string, wire: string, description: string): void
   onReset(name: string): void
   onRecord(): void
@@ -55,7 +59,7 @@ export interface ToolCatalogPanelProps {
  * @returns the pane body (no tab chrome of its own).
  */
 export function ToolCatalogPanel(props: ToolCatalogPanelProps): ReactNode {
-  const { view, t, busy, error, onSave, onReset, onRecord } = props
+  const { view, t, busy, error, confirmRecord, onConfirmRecord, onDismissRecord, onSave, onReset, onRecord } = props
   const [filter, setFilter] = useState('')
   /** The row whose editor is open; null = closed. */
   const [editing, setEditing] = useState<ToolCatalogRowView | null>(null)
@@ -74,6 +78,11 @@ export function ToolCatalogPanel(props: ToolCatalogPanelProps): ReactNode {
             ? t('toolsRecordedAt', { time: stamp(view.recordedAt, t('toolsNever')) })
             : t('toolsNotRecorded')}
         </span>
+        {view.recorded && (
+          <span className={styles.headerLine} data-testid="tool-catalog-baseline-count">
+            {t('toolsBaselineCount', { count: String(view.baselineCount) })}
+          </span>
+        )}
         <span className={styles.headerLine} data-testid="tool-catalog-version-current">
           {view.currentDshVersion === ''
             ? t('toolsVersionUnknown')
@@ -185,6 +194,27 @@ export function ToolCatalogPanel(props: ToolCatalogPanelProps): ReactNode {
             setEditing(null)
           }}
         />
+      )}
+      {confirmRecord !== '' && (
+        <Modal
+          open
+          onClose={onDismissRecord}
+          title={t('toolsRecordConfirmTitle')}
+          closeLabel={t('toolsCancel')}
+          description={confirmRecord}
+          footer={(
+            <>
+              <Button variant="ghost" size="sm" disabled={busy} onClick={onDismissRecord} data-testid="tool-record-cancel">
+                {t('toolsCancel')}
+              </Button>
+              <Button variant="primary" size="sm" disabled={busy} onClick={onConfirmRecord} data-testid="tool-record-confirm">
+                {t('toolsRecordConfirmAction')}
+              </Button>
+            </>
+          )}
+        >
+          <p className={shared.status}>{t('toolsRecordConfirmHint')}</p>
+        </Modal>
       )}
     </div>
   )

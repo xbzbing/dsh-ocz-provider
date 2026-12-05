@@ -6,9 +6,9 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import {
   ToolCatalog,
@@ -154,15 +154,24 @@ test('without a baseline nothing reads as added', () => {
   }
 })
 
-test('the first observation records the baseline, and an upgrade shows as pending', async () => {
+test('an observation fills the current set; the baseline waits for 录入基线', () => {
   const dir = tempDir()
   try {
     const catalog = new ToolCatalog({ dir, now: () => 1_000 })
     catalog.observe([tool('bash', 'run a command'), tool('read', 'read a file')])
     const first = catalog.view()
-    assert.equal(first.recorded, true)
+    // Freezing whichever request arrived first is how a single narrow request
+    // once became the only reference the upgrade diff had.
+    assert.equal(first.recorded, false)
+    assert.equal(first.baselineCount, 0)
+    assert.equal(first.observedCount, 2)
     assert.equal(first.pending, 0)
-    assert.equal(first.rows.length, 2)
+
+    const recorded = catalog.recordBaseline()
+    assert.equal(recorded.ok, true)
+    if (!recorded.ok) return
+    assert.equal(recorded.view.recorded, true)
+    assert.equal(recorded.view.baselineCount, 2)
 
     // A later observation only updates what was seen: the baseline stays put,
     // so the upgrade is still visible.
@@ -173,7 +182,108 @@ test('the first observation records the baseline, and an upgrade shows as pendin
     assert.equal(after.pending, 1)
     assert.equal(after.rows.find((row) => row.name === 'shell')?.state, 'renamed')
     assert.equal(after.rows.find((row) => row.name === 'shell')?.renamedFrom, 'bash')
-    await catalog.flush()
+    catalog.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a narrowed set is refused unless the operator forces it', () => {
+  const dir = tempDir()
+  try {
+    const catalog = new ToolCatalog({ dir, now: () => 2_000 })
+    catalog.observe([tool('read', 'r'), tool('write', 'w'), tool('edit', 'e')])
+    assert.equal(catalog.recordBaseline().ok, true)
+
+    // A program-execution request carries its entry tool alone: freezing it
+    // would replace the only reference with a set that describes nothing.
+    catalog.observe([tool('run_code', 'run a program')])
+    assert.deepEqual(catalog.recordBaseline(), {
+      ok: false,
+      reason: 'baseline-degraded',
+      observed: 1,
+      baseline: 3,
+      missing: ['read', 'write', 'edit'],
+    })
+    assert.equal(catalog.view().baselineCount, 3, 'a refusal leaves the baseline alone')
+
+    const forced = catalog.recordBaseline({ force: true })
+    assert.equal(forced.ok, true)
+    if (forced.ok) assert.equal(forced.view.baselineCount, 1)
+    catalog.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a baseline needs an observation; registry rows are not evidence', () => {
+  const dir = tempDir()
+  try {
+    const catalog = new ToolCatalog({ dir })
+    assert.deepEqual(catalog.recordBaseline(), { ok: false, reason: 'baseline-empty', observed: 0, baseline: 0, missing: [] })
+    // The registry may name tools this preset never sends, so freezing it would
+    // invent a reference the wire cannot produce.
+    catalog.observeRegistered([tool('apply_patch', 'patch files'), tool('read', 'read a file')])
+    assert.equal(catalog.recordBaseline().ok, false)
+    catalog.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a registry row without text is not a rewrite', () => {
+  const dir = tempDir()
+  try {
+    const catalog = new ToolCatalog({ dir, now: () => 4_000 })
+    catalog.observe([tool('read', 'read a file'), tool('write', 'write a file')])
+    assert.equal(catalog.recordBaseline().ok, true)
+    // The next request is the program entry only, and the registry can report
+    // the other two NAMES but no text: neither is drift.
+    catalog.observe([tool('run_code', 'run a program')])
+    catalog.observeRegistered([tool('read', ''), tool('write', '')])
+    const view = catalog.view()
+    assert.equal(view.rows.find((row) => row.name === 'read')?.state, 'ok')
+    assert.equal(view.rows.find((row) => row.name === 'write')?.state, 'ok')
+    assert.equal(view.rows.find((row) => row.name === 'run_code')?.state, 'added')
+    catalog.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a names-only refresh keeps text the catalogue already has', () => {
+  const dir = tempDir()
+  try {
+    const catalog = new ToolCatalog({ dir })
+    // A host whose registry carries text, still with no observation.
+    catalog.observeRegistered([tool('read', 'read a file')])
+    const view = catalog.view([tool('read', ''), tool('write', '')])
+    // The names-only pass may add rows, never blank a description the document
+    // already knows — the editor would prefill an empty box.
+    assert.equal(view.rows.find((row) => row.name === 'read')?.description, 'read a file')
+    assert.equal(view.rows.find((row) => row.name === 'write')?.description, '')
+    catalog.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a names-only registry fills an empty table, never an observed one', () => {
+  const dir = tempDir()
+  try {
+    const catalog = new ToolCatalog({ dir })
+    const fresh = catalog.view([tool('read', ''), tool('office_render', '')])
+    // Nothing observed yet: the host's names are still worth showing, though
+    // they carry no text and are not persisted.
+    assert.deepEqual(fresh.rows.map((row) => row.name).sort(), ['office_render', 'read'])
+    assert.equal(fresh.observedCount, 0)
+    assert.equal(Object.keys(catalog.document().seen).length, 0, 'a names-only view is not an observation')
+
+    catalog.observe([tool('read', 'read a file')])
+    const after = catalog.view([tool('read', ''), tool('office_render', '')])
+    // Beside an observation the list would be every tool the host CAN offer,
+    // preset or not, which reads as drift nobody asked for.
+    assert.deepEqual(after.rows.map((row) => row.name), ['read'])
     catalog.dispose()
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -244,7 +354,8 @@ test('the registry view is an early warning, never a replacement for an observat
   const dir = tempDir()
   try {
     const catalog = new ToolCatalog({ dir })
-    catalog.observe([tool('read', 'read a file')])
+    catalog.observe([tool('read', 'read a file'), tool('write', 'write a file')])
+    assert.equal(catalog.recordBaseline().ok, true)
     catalog.observeRegistered([tool('read', 'registry wording'), tool('apply_patch', 'patch files')])
     const view = catalog.view()
     const read = view.rows.find((row) => row.name === 'read')
@@ -315,6 +426,7 @@ test('the baseline and the overrides survive a restart', async () => {
   try {
     const first = new ToolCatalog({ dir, now: () => 2_000 })
     first.observe([tool('read', 'r'), tool('edit', 'e')])
+    assert.equal(first.recordBaseline().ok, true)
     first.saveOverride('edit', { wire: 'zzz_edit' })
     await first.flush()
     first.dispose()
@@ -333,16 +445,25 @@ test('the baseline and the overrides survive a restart', async () => {
   }
 })
 
-test('recording the baseline again accepts the current set', async () => {
+test('accepting a reduced set clears the pending diff, and only with force', async () => {
   const dir = tempDir()
   try {
     const catalog = new ToolCatalog({ dir, now: () => 3_000 })
-    catalog.observe([tool('bash', 'run a command')])
-    catalog.observe([tool('shell', 'run a command')])
+    catalog.observe([tool('bash', 'run a command'), tool('read', 'read a file')])
+    assert.equal(catalog.recordBaseline().ok, true)
+    // The upgrade renamed bash -> shell, so the set lost a name.
+    catalog.observe([tool('shell', 'run a command'), tool('read', 'read a file')])
     assert.equal(catalog.view().pending, 1)
-    const view = catalog.recordBaseline()
-    assert.equal(view.pending, 0)
-    assert.equal(view.recordedAt, 3_000)
+    const refused = catalog.recordBaseline()
+    assert.equal(refused.ok, false)
+    if (!refused.ok) assert.deepEqual(refused.missing, ['bash'])
+    const forced = catalog.recordBaseline({ force: true })
+    assert.equal(forced.ok, true)
+    if (forced.ok) {
+      assert.equal(forced.view.pending, 0)
+      assert.equal(forced.view.recordedAt, 3_000)
+      assert.equal(forced.view.baselineCount, 2)
+    }
     await catalog.flush()
     catalog.dispose()
   } finally {
@@ -364,20 +485,50 @@ test('an unreadable document starts empty instead of throwing', () => {
   }
 })
 
-test('the host version comes from the install dir the host exports', () => {
-  const previous = process.env.DSH_INSTALL_DIR
+test('the host version ignores a manifest that is not the host package', () => {
+  const dir = tempDir()
+  const previousEnv = process.env.DSH_INSTALL_DIR
+  const previousArgv = process.argv[1]
   try {
-    process.env.DSH_INSTALL_DIR = tmpdir()
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'not-the-host', version: '1.2.3' }), 'utf8')
+    writeFileSync(join(dir, 'entry.js'), '', 'utf8')
+    process.env.DSH_INSTALL_DIR = dir
+    process.argv[1] = join(dir, 'entry.js')
     resetHostVersionCache()
-    // No package.json there: unknown, never a throw.
-    assert.equal(hostVersion(), '')
-    delete process.env.DSH_INSTALL_DIR
-    resetHostVersionCache()
-    assert.equal(hostVersion(), '')
+    // A neighbouring manifest is never guessed from by position alone.
+    assert.notEqual(hostVersion(), '1.2.3')
   } finally {
-    if (previous === undefined) delete process.env.DSH_INSTALL_DIR
-    else process.env.DSH_INSTALL_DIR = previous
+    if (previousEnv === undefined) delete process.env.DSH_INSTALL_DIR
+    else process.env.DSH_INSTALL_DIR = previousEnv
+    if (previousArgv === undefined) process.argv.length = 1
+    else process.argv[1] = previousArgv
     resetHostVersionCache()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the host version falls back to the running entry when the env var is absent', () => {
+  const dir = tempDir()
+  const previousEnv = process.env.DSH_INSTALL_DIR
+  const previousArgv = process.argv[1]
+  try {
+    const host = join(dir, 'node_modules', '@deepseek-ai', 'dsh')
+    mkdirSync(host, { recursive: true })
+    writeFileSync(join(host, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version: '9.9.9' }), 'utf8')
+    const entry = join(host, 'lib', 'bin.js')
+    mkdirSync(dirname(entry), { recursive: true })
+    writeFileSync(entry, '', 'utf8')
+    delete process.env.DSH_INSTALL_DIR
+    process.argv[1] = entry
+    resetHostVersionCache()
+    // The CLI exports no DSH_INSTALL_DIR; the entry's real path names the package.
+    assert.equal(hostVersion(), '9.9.9')
+  } finally {
+    if (previousEnv !== undefined) process.env.DSH_INSTALL_DIR = previousEnv
+    if (previousArgv === undefined) process.argv.length = 1
+    else process.argv[1] = previousArgv
+    resetHostVersionCache()
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 
@@ -385,6 +536,7 @@ test('the /tools bridge reads, saves, resets and records through the catalogue',
   const dir = tempDir()
   try {
     const catalog = new ToolCatalog({ dir, now: () => 4_000 })
+    catalog.observe([tool('read', 'read a file'), tool('apply_patch', 'patch files')])
     const handlers = makeBridgeHandlers(() => null, () => ({ pinnedStrict: false, proxyHosts: [] }), {
       toolCatalog: catalog,
       // The registry join is optional: a host without it still answers.
@@ -412,6 +564,15 @@ test('the /tools bridge reads, saves, resets and records through the catalogue',
     const recorded = await handlers.tools({ action: 'record' })
     assert.equal(recorded.ok, true)
     assert.equal((recorded as { value: { pending: number } }).value.pending, 0)
+
+    // A narrowed set comes back as the code the pane turns into a confirm...
+    catalog.observe([tool('run_code', 'run a program')])
+    const narrowed = await handlers.tools({ action: 'record' })
+    assert.equal(narrowed.ok, false)
+    assert.equal((narrowed as { code: string }).code, 'baseline-degraded')
+    // ...and the confirm's retry carries `force`.
+    const forced = await handlers.tools({ action: 'record', force: true })
+    assert.equal(forced.ok, true)
 
     const bad = await handlers.tools({ action: 'nonsense' })
     assert.equal(bad.ok, false)

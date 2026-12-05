@@ -52,7 +52,7 @@ export interface BridgeHandlers {
    * override (`wire` and/or `description`; an empty field restores the built-in
    * text), `reset` one tool, or `record` today's set as the new baseline.
    */
-  tools(body: { action?: unknown; name?: unknown; wire?: unknown; description?: unknown }): Promise<BridgeResult>
+  tools(body: { action?: unknown; name?: unknown; wire?: unknown; description?: unknown; force?: unknown }): Promise<BridgeResult>
 }
 
 /** Live-catalog seam for the models() dropdown rows (index.ts injects the
@@ -305,10 +305,18 @@ export function makeBridgeHandlers(
       if (catalog === undefined) return { ok: false, code: 'no-catalog', message: 'this composition has no tool catalogue' }
       const action = body.action
       if (action === 'record') {
-        // Freezes what the catalogue knows NOW: an observed entry outranks the
-        // registry for the same name, and a registry-only entry is the weaker
-        // claim — it may name a tool this preset never sends.
-        return { ok: true, value: catalog.recordBaseline() }
+        // Freezes what real requests carried. A narrowed set (one tool, or names
+        // the current set lost) is refused unless the operator forces it: the
+        // baseline is the only reference an upgrade can be measured against.
+        const recorded = catalog.recordBaseline({ force: body.force === true })
+        if (recorded.ok) return { ok: true, value: recorded.view }
+        return {
+          ok: false,
+          code: recorded.reason,
+          message: recorded.reason === 'baseline-empty'
+            ? 'no observed tool set yet: send one request in a normal session first'
+            : `the observed set is ${recorded.observed} tool(s) against a baseline of ${recorded.baseline}; confirm to overwrite`,
+        }
       }
       if (action === 'save') {
         const name = typeof body.name === 'string' ? body.name : ''

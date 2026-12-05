@@ -14,12 +14,15 @@
  *
  * Two views feed the comparison and they are NOT equivalent: `observed` is the
  * `tools` array a real request carried, i.e. the truth for this preset;
- * `registered` is `ctx.tools.schemas()`, the host's registry before the preset
- * narrows it (`apply_patch` off, `office_*` only after its skill loads). The
- * baseline may only be recorded from an observation.
+ * `registered` is the host's registry before the preset narrows it
+ * (`apply_patch` off, `office_*` only after its skill loads), read through
+ * `schemas()` -> `getAll()` -> `names()` because a 0.2.3 service only answers
+ * the last one outside a turn. The baseline is recorded by 录入基线 ALONE and
+ * from observed entries alone: freezing it from a request turned one narrowed
+ * set into a permanent reference.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 import {
@@ -31,7 +34,9 @@ import {
 } from './adapter/messages.ts'
 import { stateDir } from './paths.ts'
 
-/** One tool entry as a request or the host registry spells it. */
+/** One tool entry as a request or the host registry spells it. An EMPTY
+ *  description is not "no text": it marks a registry row that could only report
+ *  the name (see `registeredToolList`), so it never counts as drift. */
 export interface ObservedTool {
   name: string
   description: string
@@ -108,6 +113,10 @@ export interface ToolCatalogView {
   recordedAt: number
   /** Host version readable right now ('' when unavailable). */
   currentDshVersion: string
+  /** Tools the recorded baseline holds (0 when not recorded). */
+  baselineCount: number
+  /** Tools the last real request carried (the set a new baseline would freeze). */
+  observedCount: number
   /** Rows that differ from the baseline, in the order the table shows them. */
   pending: number
   /** The baseline exists; false means the table only shows today's set. */
@@ -130,6 +139,14 @@ export function descriptionHash(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 16)
 }
 
+/**
+ * The digest stored for one seen entry: '' when the registry could only report
+ * a name. An empty digest means "unknown text", so it never reads as a rewrite.
+ */
+function entryDigest(description: string, source: ToolSource): string {
+  return source === 'registered' && description === '' ? '' : descriptionHash(description)
+}
+
 /** sha256 over the sorted name list; the set-level "did it move" answer. */
 export function toolFingerprint(names: readonly string[]): string {
   return createHash('sha256').update([...names].sort().join('\n'), 'utf8').digest('hex').slice(0, 16)
@@ -145,6 +162,14 @@ function builtinWireOf(name: string): string | undefined {
 
 /** Why a proposed override was refused, or undefined when it is usable. */
 export type OverrideRejection = 'tool-unknown' | 'wire-invalid' | 'wire-taken'
+
+/** Why 录入基线 was refused: nothing observed yet, or a narrowed set. */
+export type BaselineRejection = 'baseline-empty' | 'baseline-degraded'
+
+/** The outcome of 录入基线; a refusal carries the numbers the confirm needs. */
+export type BaselineRecordResult =
+  | { ok: true; view: ToolCatalogView }
+  | { ok: false; reason: BaselineRejection; observed: number; baseline: number; missing: string[] }
 
 const EMPTY: ToolCatalogDocument = {
   version: 1,
@@ -227,7 +252,13 @@ export function diffToolSets(
   const added = Object.keys(current).filter((name) => baseline[name] === undefined).sort()
   const removed = Object.keys(baseline).filter((name) => current[name] === undefined).sort()
   const drifted = Object.keys(current)
-    .filter((name) => baseline[name] !== undefined && baseline[name]!.descHash !== current[name]!.descHash)
+    .filter((name) => {
+      const before = baseline[name]
+      const now = current[name]
+      // '' = the text is unknown on that side (a names-only registry row), which
+      // is not evidence that the wording moved.
+      return before !== undefined && now !== undefined && before.descHash !== '' && now.descHash !== '' && before.descHash !== now.descHash
+    })
     .sort()
   // A rename keeps the description digest, so it is visible even though the
   // names differ — the cheapest upgrade to explain (`bash` -> `shell`).
@@ -235,7 +266,9 @@ export function diffToolSets(
   const taken = new Set<string>()
   for (const from of removed) {
     const digest = baseline[from]!.descHash
-    const to = added.find((candidate) => !taken.has(candidate) && current[candidate]!.descHash === digest)
+    const to = digest === ''
+      ? undefined
+      : added.find((candidate) => !taken.has(candidate) && current[candidate]!.descHash === digest)
     if (to !== undefined) {
       taken.add(to)
       renamed.push({ from, to })
@@ -266,22 +299,61 @@ export function observedToolsFrom(entries: unknown, flat: boolean): ObservedTool
   return out
 }
 
-/** The installed host version, read once from the install dir the host exports. */
+/** The package whose manifest carries the running host's version. */
+const HOST_PACKAGE = '@deepseek-ai/dsh'
+
+/** The version in `dir`'s own manifest, or in the nested install one level
+ *  below it (a bundled runtime keeps the package under `node_modules`). */
+function readHostVersion(dir: string): string {
+  for (const candidate of [dir, join(dir, 'node_modules', '@deepseek-ai', 'dsh')]) {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(join(candidate, 'package.json'), 'utf8'))
+      const record = parsed as { name?: unknown; version?: unknown }
+      if (record.name === HOST_PACKAGE && typeof record.version === 'string' && record.version !== '') return record.version
+    } catch {
+      // Try the next candidate; an unreadable manifest just yields ''.
+    }
+  }
+  return ''
+}
+
+/** Walk up from a path until a manifest names the host package. */
+function walkUpHostVersion(start: string): string {
+  let dir = start
+  for (let depth = 0; depth < 5; depth++) {
+    const version = readHostVersion(dir)
+    if (version !== '') return version
+    const parent = dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return ''
+}
+
+/**
+ * The installed host version, read once.
+ *
+ * `DSH_INSTALL_DIR` is the host's own declaration, but the host process does
+ * not always export it (the CLI does not), so the fallbacks walk the real path
+ * of the running entry and then the node binary's directory — a bundled
+ * runtime keeps the host beside its interpreter.
+ */
 let hostVersionCache: string | undefined
 export function hostVersion(): string {
   if (hostVersionCache !== undefined) return hostVersionCache
-  hostVersionCache = ''
-  const dir = process.env.DSH_INSTALL_DIR?.trim()
-  if (dir !== undefined && dir !== '') {
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
-      const version = (parsed as { version?: unknown }).version
-      if (typeof version === 'string') hostVersionCache = version
-    } catch {
-      // A host without a readable manifest still records a baseline; the tab
-      // shows the version as unknown and the operator can label the round.
+  const declared = process.env.DSH_INSTALL_DIR?.trim()
+  hostVersionCache = declared === undefined || declared === '' ? '' : readHostVersion(declared)
+  if (hostVersionCache === '') {
+    const entry = process.argv[1]
+    if (entry !== undefined) {
+      try {
+        hostVersionCache = walkUpHostVersion(dirname(realpathSync(entry)))
+      } catch {
+        // A host launched without a resolvable script path keeps the fallback.
+      }
     }
   }
+  if (hostVersionCache === '') hostVersionCache = walkUpHostVersion(dirname(process.execPath))
   return hostVersionCache
 }
 
@@ -363,21 +435,15 @@ export class ToolCatalog {
   }
 
   /**
-   * Record what a request actually carried. The baseline is recorded from the
-   * FIRST observation of an install, because that is the set that was working;
-   * every later observation only updates `seen`, so an upgrade keeps showing
-   * until the operator accepts it.
+   * Record what a request actually carried. This only moves `seen`: the
+   * baseline is the one reference an upgrade is measured against, so it is
+   * written by 录入基线 alone. Freezing it automatically from whichever request
+   * happened to arrive first froze a narrowed set once (a program-execution
+   * request carries `run_code` alone) and cost the only history there was.
    */
   observe(tools: readonly ObservedTool[]): void {
     if (tools.length === 0) return
-    const doc = this.document()
-    const at = this.#now()
-    let changed = this.#replaceSeen(doc, tools, 'observed', at)
-    if (doc.recordedAt === 0) {
-      this.#recordBaseline(doc)
-      changed = true
-    }
-    if (changed) this.#schedule()
+    if (this.#replaceSeen(this.document(), tools, 'observed', this.#now())) this.#schedule()
   }
 
   /**
@@ -389,7 +455,7 @@ export class ToolCatalog {
    */
   #replaceSeen(doc: ToolCatalogDocument, tools: readonly ObservedTool[], source: ToolSource, at: number): boolean {
     let changed = false
-    const incoming = new Map(tools.map((tool) => [tool.name, descriptionHash(tool.description)]))
+    const incoming = new Map(tools.map((tool) => [tool.name, entryDigest(tool.description, source)]))
     for (const [name, entry] of Object.entries(doc.seen)) {
       if (entry.source !== source) continue
       if (incoming.has(name)) continue
@@ -401,6 +467,9 @@ export class ToolCatalog {
       const prior = doc.seen[tool.name]
       // An observation outranks a registry entry for the same name.
       if (prior !== undefined && prior.source === 'observed' && source === 'registered') continue
+      // A registry row that could only report a name must not erase text this
+      // document already knows: the description digest is what the diff reads.
+      if (prior !== undefined && digest === '' && prior.descHash !== '') continue
       if (prior !== undefined && prior.descHash === digest && prior.source === source) {
         prior.seenAt = at
         if (prior.description === undefined) {
@@ -426,21 +495,39 @@ export class ToolCatalog {
     if (this.#replaceSeen(doc, tools, 'registered', this.#now())) this.#schedule()
   }
 
-  /** 录入基线: freeze the current set as the reference for future upgrades. */
-  recordBaseline(): ToolCatalogView {
+  /**
+   * 录入基线: freeze what real requests carried as the reference for future
+   * upgrades.
+   *
+   * Only OBSERVED entries qualify — a registry row is a tool the preset may
+   * never send, so freezing it would invent drift. A set that looks narrowed is
+   * refused unless the operator forces it: one tool is a program-execution
+   * shape, and a set that lost names is also what a genuine upgrade looks like,
+   * so neither may overwrite the only reference silently.
+   * @param options - `force` accepts a narrowed set.
+   */
+  recordBaseline(options: { force?: boolean } = {}): BaselineRecordResult {
     const doc = this.document()
-    this.#recordBaseline(doc)
-    this.#dirty = true
-    void this.flush()
-    return this.view()
-  }
-
-  #recordBaseline(doc: ToolCatalogDocument): void {
-    const names = Object.keys(doc.seen)
+    const observed = Object.entries(doc.seen).filter(([, entry]) => entry.source === 'observed')
+    const names = observed.map(([name]) => name)
+    const baselineCount = Object.keys(doc.baseline).length
+    if (names.length === 0) {
+      return { ok: false, reason: 'baseline-empty', observed: 0, baseline: baselineCount, missing: [] }
+    }
+    const missing = Object.keys(doc.baseline).filter((name) => doc.seen[name]?.source !== 'observed')
+    const degraded = names.length < 2 || missing.length > 0
+    if (degraded && options.force !== true) {
+      return { ok: false, reason: 'baseline-degraded', observed: names.length, baseline: baselineCount, missing }
+    }
     doc.recordedAt = this.#now()
     doc.fingerprint = toolFingerprint(names)
     doc.dshVersion = hostVersion()
-    doc.baseline = Object.fromEntries(names.map((name) => [name, { chars: doc.seen[name]!.chars, descHash: doc.seen[name]!.descHash }]))
+    doc.baseline = Object.fromEntries(
+      observed.map(([name, entry]) => [name, { chars: entry.chars, descHash: entry.descHash }]),
+    )
+    this.#dirty = true
+    void this.flush()
+    return { ok: true, view: this.view() }
   }
 
   /**
@@ -502,13 +589,21 @@ export class ToolCatalog {
    */
   view(registered: readonly ObservedTool[] = []): ToolCatalogView {
     const doc = this.document()
-    if (registered.length > 0) this.observeRegistered(registered)
+    // A text-less row means the registry could only name the tool (the
+    // `names()` rung), and that list is every name the host CAN offer, preset
+    // or not. Beside real observations it would read as drift nobody asked
+    // for, so it only fills a table that has nothing else to show; a row with
+    // text is preset-accurate and always merges.
+    const observedNow = Object.values(doc.seen).some((entry) => entry.source === 'observed')
+    const textRows = registered.filter((tool) => tool.description !== '')
+    if (textRows.length > 0) this.observeRegistered(textRows)
+    const shown = observedNow ? textRows : registered
     const current: Record<string, { descHash: string; chars: number; seenAt: number; source: ToolSource; description?: string }> = {}
     for (const [name, entry] of Object.entries(doc.seen)) current[name] = { ...entry }
     // A registry entry for a name an observation already covers carries the
     // CURRENT text; it is not evidence, but it is the best prefill when the
     // stored observation predates the text being kept.
-    for (const tool of registered) {
+    for (const tool of shown) {
       const existing = current[tool.name]
       if (existing !== undefined && existing.source === 'observed') {
         // The observation stays the authority for WHAT rode the wire; the
@@ -516,9 +611,11 @@ export class ToolCatalog {
         if (existing.description === undefined) existing.description = tool.description
         continue
       }
+      // A names-only refresh must not blank text this document already has.
+      if (existing !== undefined && tool.description === '' && existing.description !== '') continue
       current[tool.name] = {
         chars: tool.description.length,
-        descHash: descriptionHash(tool.description),
+        descHash: entryDigest(tool.description, 'registered'),
         seenAt: doc.seen[tool.name]?.seenAt ?? this.#now(),
         source: 'registered',
         description: tool.description,
@@ -586,6 +683,8 @@ export class ToolCatalog {
       dshVersion: doc.dshVersion,
       recordedAt: doc.recordedAt,
       currentDshVersion: hostVersion(),
+      baselineCount: Object.keys(doc.baseline).length,
+      observedCount: Object.values(doc.seen).filter((entry) => entry.source === 'observed').length,
       pending,
       recorded: doc.recordedAt !== 0,
       rows,

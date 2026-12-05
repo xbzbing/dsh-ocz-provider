@@ -68,12 +68,21 @@ export interface PluginContext {
   }
   /**
    * The host's tool registry (`@deepseek-ai/dsh-tools`). Read for the modal's
-   * 工具名录 tab only: `schemas()` is the REGISTERED view, which a preset
-   * narrows before a step sees it, so it is the upgrade early warning and never
-   * the wire's truth. Absent = the tab shows observations alone.
+   * 工具名录 tab only, as the upgrade early warning — never the wire's truth,
+   * because a preset narrows the registry before a step sees it. The service
+   * exposes none of these as `schemas()` on 0.2.3 (that field is a
+   * `ctx.systemPrompt.tools()` payload), hence the two other shapes: `getAll`
+   * lists a selected root's entries, `names` every name a scope could offer — the
+   * last one is a runtime seam outside the host's published API catalog, which is
+   * why it is read behind a try/catch and never assumed to exist.
    */
   tools?: {
+    /** Legacy flat view some hosts still answer. */
     schemas?(scope?: unknown): ReadonlyArray<{ name?: unknown; description?: unknown }>
+    /** 0.2.3: the entries of the root the scope selects (throws outside a turn). */
+    getAll?(scope?: unknown): ReadonlyArray<{ name?: unknown; description?: unknown }>
+    /** 0.2.3: every name the scope's layers can offer, without text. */
+    names?(scope?: unknown): { known?: unknown }
   }
   /** Web route registration (dsh-host-webserver service, docs §5.3). */
   webServer?: {
@@ -362,26 +371,56 @@ function applyAdapter(
 }
 
 /**
- * The host registry's tools as `ctx.tools.schemas()` reports them. A host that
- * predates the service, or a registry that throws, yields no rows — the tab
- * then shows what real requests carried, which is the authority anyway.
+ * The host registry's tools, read through whichever seam this host answers.
+ *
+ * A 0.2.3 service has no `schemas()`; `getAll()` needs the root a scope selects
+ * and the modal opens OUTSIDE any turn, so that read usually throws. `names()`
+ * reads the layers and always answers, which is why it is the last rung: rows
+ * from it carry no text, and the catalogue treats an empty description as
+ * "unknown wording", never as drift.
  */
 export function registeredToolList(service: PluginContext['tools'] | undefined): ObservedTool[] {
-  let rows: ReadonlyArray<{ name?: unknown; description?: unknown }> | undefined
-  try {
-    rows = service?.schemas?.()
-  } catch {
-    return []
+  const fromRows = (rows: unknown): ObservedTool[] | undefined => {
+    if (!Array.isArray(rows)) return undefined
+    const out: ObservedTool[] = []
+    for (const row of rows) {
+      if (typeof row !== 'object' || row === null) continue
+      const record = row as { name?: unknown; description?: unknown }
+      if (typeof record.name !== 'string' || record.name === '') continue
+      out.push({ name: record.name, description: typeof record.description === 'string' ? record.description : '' })
+    }
+    return out
   }
-  if (!Array.isArray(rows)) return []
-  const out: ObservedTool[] = []
-  for (const row of rows) {
-    if (typeof row !== 'object' || row === null) continue
-    const record = row as { name?: unknown; description?: unknown }
-    if (typeof record.name !== 'string' || record.name === '') continue
-    out.push({ name: record.name, description: typeof record.description === 'string' ? record.description : '' })
+  if (typeof service?.schemas === 'function') {
+    try {
+      const rows = fromRows(service.schemas())
+      // A turn-scoped `schemas()` answers [] outside a turn; an empty answer
+      // must not stop the newer rungs from answering.
+      if (rows !== undefined && rows.length > 0) return rows
+    } catch {
+      // Fall through to the next seam.
+    }
   }
-  return out
+  if (typeof service?.getAll === 'function') {
+    try {
+      const rows = fromRows(service.getAll(undefined))
+      if (rows !== undefined && rows.length > 0) return rows
+    } catch {
+      // No root is selected outside a turn; names() still answers.
+    }
+  }
+  if (typeof service?.names === 'function') {
+    try {
+      const known = service.names(undefined)?.known
+      const names = known instanceof Set ? [...known] : Array.isArray(known) ? known : []
+      return names
+        .filter((name): name is string => typeof name === 'string' && name !== '')
+        .map((name) => ({ name, description: '' }))
+    } catch {
+      // A registry that throws yields no rows; observations remain the table.
+    }
+  }
+  return []
 }
 
 export { RelaySupervisor, defaultRelayScript, findBun, type RelayStatus } from './relay/supervisor.ts'

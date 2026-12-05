@@ -107,7 +107,8 @@ export function exitAction(action: ExitAction, exitId?: string, options?: PostBr
 export type ToolCatalogAction =
   | { action: 'save'; name: string; wire?: string; description?: string }
   | { action: 'reset'; name: string }
-  | { action: 'record' }
+  /** `force` accepts a narrowed set after the operator confirms it. */
+  | { action: 'record'; force?: boolean }
 
 /**
  * POST /tools. Reading is the same route with an empty body, so one path

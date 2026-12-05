@@ -158,6 +158,10 @@ export interface ToolCatalogView {
   recordedAt: number
   /** Host version readable now; '' when this host does not export one. */
   currentDshVersion: string
+  /** Tools the recorded baseline holds (0 when not recorded). */
+  baselineCount: number
+  /** Tools the last real request carried. */
+  observedCount: number
   pending: number
   recorded: boolean
   rows: ToolCatalogRowView[]
