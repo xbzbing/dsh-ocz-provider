@@ -17,7 +17,10 @@ const pluginRequireEarly = createRequire(new URL('../package.json', import.meta.
 // Hosts from 0.2.2 ship browser packages as bundles only; their slot core is
 // then taken from this checkout's dev dependency and reported as such.
 let slotsSource = 'host'
-const { SlotCore } = await hostImport('@deepseek-ai/dsh-client-ui-slots').catch(async () => {
+const { SlotCore } = await hostImport('@deepseek-ai/dsh-client-ui-slots').then((module) => {
+  if (typeof module.SlotCore !== 'function') throw new Error('host ships no Node SlotCore export')
+  return module
+}).catch(async () => {
   slotsSource = 'plugin devDependency (host ships no dsh-client-ui-slots)'
   return import(pathToFileURL(pluginRequireEarly.resolve('@deepseek-ai/dsh-client-ui-slots')).href)
 })
@@ -46,7 +49,7 @@ const declarations = [{ id: pkg.name, inject: pkg.dsh.client.inject, external: p
   ...pkg.dsh.client.inject.map((id) => ({ id }))]
 const manifest = {
   rev: 'smoke', plugins: [],
-  modules: declarations.map((row) => ({ ...row, rev: 'smoke', url: row.id, initialUrl: row.id, inject: row.inject ?? [], external: row.external ?? [] })),
+  modules: declarations.map((row) => ({ ...row, rev: 'smoke', url: row.id, initialUrl: row.id, inject: row.inject ?? [], external: row.external ?? [], isolation: { script: false, style: false } })),
 }
 // 0.2.3 hosts take `staticModules` as bundle registrations ({id, factory}); the
 // 0.2.2 shape was a bare id→exports map.
@@ -66,7 +69,11 @@ const client = await modules.import(pkg.name)
 assert.deepEqual(Array.from(client.inject), ['slots', 'locale'])
 const ctx = new Context()
 const core = new SlotCore()
-core.register({ name: 'root', children: { 'plugins.bundle.config': { kind: 'keyed', scope: 'root' } } }, () => null)
+core.register({ name: 'root', children: {
+  'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
+  'settings.section': { kind: 'list', scope: 'root' },
+  'settings.section.icon': { kind: 'list', scope: 'root' },
+} }, () => null)
 class Slots extends Service {
   constructor(ctx, core) { super(ctx, 'slots'); this.core = core }
   spec(name) { return this.core.specDynamic(name) }
@@ -98,6 +105,8 @@ const current = ctx.plugin(client)
 await current.await()
 assert.equal(current.state, 2, 'adapted client must become ACTIVE')
 assert.equal(core.entriesOfSlot('plugins.bundle.config').length, 2)
+assert.equal(core.entriesOfSlot('settings.section').length, 1)
+assert.equal(core.entriesOfSlot('settings.section.icon').length, 1)
 
 const withoutForms = new Context()
 new Slots(withoutForms, core)
@@ -269,4 +278,6 @@ void modernController
 assert.equal(disposed, true)
 await ctx.fiber.dispose()
 assert.equal(core.entriesOfSlot('plugins.bundle.config').length, 0)
+assert.equal(core.entriesOfSlot('settings.section').length, 0)
+assert.equal(core.entriesOfSlot('settings.section.icon').length, 0)
 console.log(JSON.stringify({ host: JSON.parse(readFileSync(join(host, 'package.json'), 'utf8')).version, client: 'ACTIVE (also without optional forms)', slots: slotsSource, bridge: 'fails closed without connection; honours requestRejection, admit and a host-admitted peer', server: 'ACTIVE', oldClient: 'PENDING (missing settingsScope)', rowSettings: 'registered and disposed', legacyListSettings: 'registered and disposed using 0.1.7 SlotCore', adapter: 'registered', livePool: 'applied and disposed' }, null, 2))

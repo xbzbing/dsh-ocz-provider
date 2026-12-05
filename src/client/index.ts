@@ -1,6 +1,6 @@
 /**
- * oc2dsh — browser half. Registers the IP 池 page on the Plugins page
- * (设置 → 插件) through the `plugins.bundle.config` slot, which
+ * oc2dsh — browser half. Registers its configuration in system Settings and
+ * on the Plugins page (设置 → 插件) through `plugins.bundle.config`, which
  * @deepseek-ai/dsh-client-ui-plugin-manager owns, while the Host serves this
  * plugin's entry settings. The bundle detail page (插件 → oc2dsh) embeds the
  * configuration directly between the description and the rows; a Host without
@@ -21,6 +21,7 @@
  * (`slots`, `locale`, `configForms`); the bundle purity gate forbids value
  * imports of other @deepseek-ai packages (type-only imports are erased).
  */
+import { createElement } from 'react'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -36,6 +37,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { ExitStatsEntry } from './ExitStatsEntry.tsx'
 import { IpPoolCard, bundleConfigCard } from './IpPoolCard.tsx'
+import type { IpPoolCardOwnProps } from './IpPoolCard.tsx'
 import type { IpPoolKey } from './locales.ts'
 import { en, zh } from './locales.ts'
 
@@ -60,6 +62,23 @@ export const SETTINGS_NAMESPACE = 'oc2dsh'
 
 /** Where this page sorts among the Plugins page's official entries. */
 const ORDER = 20
+
+/** Position after agent presets and before the IM settings pages. */
+const SETTINGS_ORDER = 22
+
+/** The source-to-exits mark inherits the settings navigation's text colour. */
+function SettingsIcon({ size, active }: { size: number; active: boolean }) {
+  return createElement('svg', {
+    width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+    stroke: 'currentColor', strokeWidth: active ? 2 : 1.6,
+    strokeLinecap: 'round', strokeLinejoin: 'round',
+    'aria-hidden': true, focusable: false,
+  },
+  createElement('path', { d: 'M6 12C11 12 11 5 16 5M6 12H16M6 12C11 12 11 19 16 19' }),
+  ...[[4, 12], [18, 5], [18, 12], [18, 19]].map(([cx, cy], index) =>
+    createElement('circle', { key: index, cx, cy, r: 2 })),
+  )
+}
 
 /**
  * Required services (cordis fiber inject).
@@ -87,6 +106,22 @@ export function apply(ctx: ClientContext): void {
     () => formCtx.configForms.whileServed(
       [SETTINGS_NAMESPACE],
       () => {
+        // Settings supplies no form or view; the shared controller owns data
+        // and this wrapper selects the full page without inventing owner props.
+        const section = slots.inject('settings.section', () => {
+          const card = bundleConfigCard(formCtx.configForms.get(SETTINGS_NAMESPACE))
+          return slots.register({
+            name: 'settings.section',
+            id: SETTINGS_NAMESPACE,
+            order: SETTINGS_ORDER,
+            label: () => t('settingsTitle'),
+            locale: NS,
+          }, (props: Pick<IpPoolCardOwnProps, 't'>) => createElement(card, { view: 'page', t: props.t }))
+        })
+        const icon = slots.inject('settings.section.icon', () => slots.register({
+          name: 'settings.section.icon',
+          id: SETTINGS_NAMESPACE,
+        }, SettingsIcon))
         // 0.2 embeds the configuration on the bundle's own detail page: one
         // click on the bundle card lands on the form. The keyed entry rides
         // the bundle's package name, and — unlike the row/item slots — its
@@ -120,7 +155,7 @@ export function apply(ctx: ClientContext): void {
           order: 10,
           locale: NS,
         }, ExitStatsEntry))
-        return () => { bundle(); legacy(); footer() }
+        return () => { section(); icon(); bundle(); legacy(); footer() }
       },
     ),
     'oc2dsh: settings page',
