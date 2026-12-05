@@ -418,11 +418,11 @@ export const GATE_TOOL_ALIASES: Record<string, string> = { shell: 'bash' }
  *    `question` and `execute` are what the captured 2.3.0 client ships, and a
  *    name it has never sent is one more thing a future refusal can key on.
  *
- * Names with no honest counterpart stay as they are (`web_search` has none —
- * the client's `search` discovers tool signatures, it is not a web search).
- * MCP tools already match the client's own `mcp__<server>__<tool>` form (the
- * binary carries `mcp__puppeteer__*`, `mcp__github__get_*`), so they need no
- * entry.
+ * Names with no honest counterpart keep their spelling here and, where this
+ * plugin ships a different one, in {@link DEFAULT_WIRE_SPELLINGS}: that table is
+ * the defaults layer, this one is the refusal evidence. MCP tools already match
+ * the client's own `mcp__<server>__<tool>` form (the binary carries
+ * `mcp__puppeteer__*`, `mcp__github__get_*`), so they need no entry.
  *
  * One more refusal shape, and it is a PAIR rule: some names the lane keeps are
  * tolerated once and refused as soon as TWO of them ride the same body.
@@ -475,10 +475,44 @@ export const CLIENT_TOOL_DESCRIPTIONS: Record<string, string> = {
   skill: "Load a specialized skill's instructions and resources into the current conversation when the task at hand matches its description.",
 }
 
+/**
+ * Spellings this plugin ships by default for host tools the lane does NOT
+ * refuse, keyed by the host name like everything else.
+ *
+ * Nothing here is a refusal finding: a name measured refused belongs in
+ * {@link WIRE_TOOL_RENAMES}, which wins over this table. It exists because a
+ * spelling decision kept only in 工具名录 is machine state — one fresh state
+ * directory, one reinstall or one other machine and the wire silently reverts.
+ *
+ * The task-timeline family carries a `task_` prefix, and `web_search` takes
+ * `websearch` — the same no-underscore dialect `web_fetch` -> `webfetch`
+ * already uses. An operator override still wins over both, and the old spelling
+ * keeps resolving in a reply ({@link TOOL_NAME_ALIASES}).
+ */
+export const DEFAULT_WIRE_SPELLINGS: Record<string, string> = {
+  web_search: 'websearch',
+  timeline_tree: 'task_timeline_tree',
+  timeline_tasks: 'task_timeline_tasks',
+  timeline_read: 'task_timeline_read',
+  timeline_reply: 'task_timeline_reply',
+  timeline_pull: 'task_timeline_pull',
+}
+
+/**
+ * Text this plugin ships for a host tool whose own wording names ANOTHER tool by
+ * a spelling {@link DEFAULT_WIRE_SPELLINGS} changes on the way out: left alone,
+ * the description would tell the model to call a name that is not on the wire.
+ * Each value is the host's own sentence with that one reference re-spelled.
+ */
+export const DEFAULT_TOOL_DESCRIPTIONS: Record<string, string> = {
+  timeline_tree: 'Start and select a new task tree, or select an existing tree for the goal. Add or edit tasks with task_timeline_tasks.',
+}
+
 /** Wire name -> host name: what the chunk stream applies (events.ts `toolNameAlias`). */
 export const TOOL_NAME_ALIASES: Record<string, string> = {
   ...GATE_TOOL_ALIASES,
   ...Object.fromEntries(Object.entries(WIRE_TOOL_RENAMES).map(([host, wire]) => [wire, host])),
+  ...Object.fromEntries(Object.entries(DEFAULT_WIRE_SPELLINGS).map(([host, wire]) => [wire, host])),
 }
 
 /** The name of a tool entry in either lane's shape (chat nests it, responses
@@ -558,11 +592,14 @@ function shapeWireTools(tools: unknown[], flat: boolean, resolve?: ToolShapeReso
     const entry = tools[index]
     const name = toolEntryName(entry, flat)
     const override = name === undefined ? undefined : resolve?.(name)
-    const wire = override?.wire ?? (name === undefined ? undefined : WIRE_TOOL_RENAMES[name])
+    const wire = override?.wire
+      ?? (name === undefined ? undefined : WIRE_TOOL_RENAMES[name] ?? DEFAULT_WIRE_SPELLINGS[name])
     const rename = wire !== undefined && !taken.has(wire) ? wire : undefined
     const description = toolEntryDescription(entry, flat)
-    const clientText = name === undefined ? undefined : (override?.description ?? CLIENT_TOOL_DESCRIPTIONS[name])
-    const text = clientText ?? (description === undefined ? undefined : rewriteToolText(description))
+    const builtinText = name === undefined
+      ? undefined
+      : (override?.description ?? CLIENT_TOOL_DESCRIPTIONS[name] ?? DEFAULT_TOOL_DESCRIPTIONS[name])
+    const text = builtinText ?? (description === undefined ? undefined : rewriteToolText(description))
     if (rename === undefined && text === undefined) continue
     if (rename !== undefined) taken.add(rename)
     tools[index] = shapeToolEntry(entry, flat, rename, text)
@@ -608,7 +645,7 @@ function renameToolChoice(choice: unknown): unknown {
   const flatName = typeof record.name === 'string' ? record.name : undefined
   const nestedName = typeof record.function?.name === 'string' ? record.function.name : undefined
   const name = flatName ?? nestedName
-  const wire = name === undefined ? undefined : WIRE_TOOL_RENAMES[name]
+  const wire = name === undefined ? undefined : WIRE_TOOL_RENAMES[name] ?? DEFAULT_WIRE_SPELLINGS[name]
   if (name === undefined || wire === undefined) return choice
   return flatName !== undefined
     ? { ...record, name: wire }

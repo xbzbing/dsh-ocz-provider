@@ -34,6 +34,7 @@ function stateLabel(state: ToolCatalogRowView['state'], t: IpPoolCardLocale): st
 function sourceLabel(row: ToolCatalogRowView, t: IpPoolCardLocale): string {
   if (row.descriptionSource === 'custom') return t('toolsSourceCustom')
   if (row.descriptionSource === 'client') return t('toolsSourceClient')
+  if (row.descriptionSource === 'builtin') return t('toolsSourceBuiltin')
   return t('toolsSourceHost')
 }
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CLIENT_TOOL_DESCRIPTIONS, ensureFreeLaneShape, TOOL_NAME_ALIASES, toPiContext, WIRE_TOOL_RENAMES, type HarnessGenerateOptions, type HarnessMessage, type PiMessage } from '../src/adapter/messages.ts'
+import { CLIENT_TOOL_DESCRIPTIONS, DEFAULT_TOOL_DESCRIPTIONS, DEFAULT_WIRE_SPELLINGS, ensureFreeLaneShape, TOOL_NAME_ALIASES, toPiContext, WIRE_TOOL_RENAMES, type HarnessGenerateOptions, type HarnessMessage, type PiMessage } from '../src/adapter/messages.ts'
 import { FREE_LANE_GATE_TOOL_NAMES, freeLaneGateTool, GENUINE_GATE_TOOLS } from '../src/adapter/gate-tools.ts'
 import { withEnvBlock } from '../src/adapter/env-block.ts'
 
@@ -764,12 +764,13 @@ test('an empty catalogue changes nothing: the wire body is byte-identical', () =
       { type: 'function', function: { name: 'skill', description: 'host skill', parameters: { type: 'object', properties: {} } } },
       { type: 'function', function: { name: 'working_directory', description: 'host cwd', parameters: { type: 'object', properties: {} } } },
       { type: 'function', function: { name: 'create_goal', description: 'host goal', parameters: { type: 'object', properties: {} } } },
+      { type: 'function', function: { name: 'timeline_tree', description: 'host tree', parameters: { type: 'object', properties: {} } } },
     ],
   })
   const builtinOnly = ensureFreeLaneShape(body())
   const resolve = (name: string): { wire?: string; description?: string } | undefined => {
-    const wire = WIRE_TOOL_RENAMES[name]
-    const clientText = CLIENT_TOOL_DESCRIPTIONS[name]
+    const wire = WIRE_TOOL_RENAMES[name] ?? DEFAULT_WIRE_SPELLINGS[name]
+    const clientText = CLIENT_TOOL_DESCRIPTIONS[name] ?? DEFAULT_TOOL_DESCRIPTIONS[name]
     if (wire === undefined && clientText === undefined) return undefined
     return { ...(wire === undefined ? {} : { wire }), ...(clientText === undefined ? {} : { description: clientText }) }
   }
@@ -862,6 +863,47 @@ test('the sound-alike tools move onto the client vocabulary', () => {
   const next = ensureFreeLaneShape(body) as Record<string, unknown>
   const names = (next.tools as Array<{ function: { name: string } }>).map((tool) => tool.function.name)
   assert.deepEqual(names, ['question', 'webfetch', 'execute', 'grep', ...FREE_LANE_GATE_TOOL_NAMES])
+})
+
+test('the shipped defaults move web_search and the task-timeline family', () => {
+  const body = {
+    model: 'm',
+    messages: [{ role: 'system', content: withEnvBlock('be brief') }],
+    tools: [
+      ['web_search', 'Search the web.'],
+      ['timeline_tree', 'Start a tree; add tasks with timeline_tasks.'],
+      ['timeline_pull', 'Check what remains.'],
+    ].map(([name, description]) => ({
+      type: 'function',
+      function: { name, description, parameters: { type: 'object' } },
+    })),
+  }
+  const next = ensureFreeLaneShape(body) as Record<string, unknown>
+  const byName = new Map(
+    (next.tools as Array<{ function: { name: string; description: string } }>).map((tool) => [tool.function.name, tool.function.description]),
+  )
+  assert.equal(byName.get('websearch'), 'Search the web.')
+  assert.equal(byName.get('task_timeline_pull'), 'Check what remains.')
+  // The host text names a tool by a spelling that no longer rides the wire,
+  // so the shipped text replaces the cross-reference.
+  assert.equal(byName.get('task_timeline_tree'), DEFAULT_TOOL_DESCRIPTIONS.timeline_tree)
+  assert.match(byName.get('task_timeline_tree') ?? '', /task_timeline_tasks/)
+  // A call already on the wire still resolves to the host's own name.
+  assert.equal(TOOL_NAME_ALIASES.websearch, 'web_search')
+  assert.equal(TOOL_NAME_ALIASES.task_timeline_tree, 'timeline_tree')
+})
+
+test('the shipped defaults never mask a measured rename', () => {
+  for (const [host, wire] of Object.entries(DEFAULT_WIRE_SPELLINGS)) {
+    assert.equal(WIRE_TOOL_RENAMES[host], undefined, `${host} is also a measured rename`)
+    assert.equal(Object.values(WIRE_TOOL_RENAMES).includes(host), false, `${host} is a measured wire name`)
+    assert.equal(Object.values(WIRE_TOOL_RENAMES).includes(wire), false, `${wire} is a measured wire name`)
+    assert.equal(WIRE_TOOL_RENAMES[wire], undefined, `${wire} is a measured host name`)
+    assert.equal(DEFAULT_WIRE_SPELLINGS[wire], undefined, `${wire} chains to another default`)
+  }
+  for (const host of Object.keys(DEFAULT_TOOL_DESCRIPTIONS)) {
+    assert.equal(CLIENT_TOOL_DESCRIPTIONS[host], undefined, `${host} already ships the client's text`)
+  }
 })
 
 test('a wire spelling the host also offers is left alone, never duplicated', () => {

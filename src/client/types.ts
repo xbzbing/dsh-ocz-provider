@@ -136,9 +136,9 @@ export interface ToolCatalogRowView {
   name: string
   wire: string
   wireSource: 'custom' | 'builtin' | 'identity'
-  /** The description text that would ride the wire (client wording or dsh's). */
+  /** The description text that would ride the wire (client, shipped or dsh's). */
   description: string
-  descriptionSource: 'client' | 'custom' | 'host'
+  descriptionSource: 'client' | 'custom' | 'builtin' | 'host'
   chars: number
   state: 'ok' | 'added' | 'drifted' | 'renamed' | 'gone'
   /** What the built-in tables alone send: the editor's prefill and the value

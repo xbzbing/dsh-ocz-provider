@@ -215,6 +215,15 @@ Headlines:
   parameter shape and description are three separate tells — measure which one
   the body actually trips before editing wire code, and re-check after every dsh
   or client upgrade.
+  The six per-tool edits this install had accumulated in 工具名录 became shipped
+  defaults instead of machine state (2026-12-05): `web_search` -> `websearch`,
+  `timeline_{tree,tasks,read,reply,pull}` -> `task_timeline_*`, and the
+  cross-reference in `timeline_tree`'s text, so a fresh state directory rides
+  the same wire. These are CONVENTIONS, not findings — the measured table
+  (`WIRE_TOOL_RENAMES`) is untouched, and no request shape moved: those names
+  are what this host has been sending. A seventh override,
+  `validate_dsh_ui` -> `validate_agent_ui`, was dropped because the 0.2.x host
+  no longer has that tool, so it mapped a name nothing sends.
   The refusal wears the quota shape, `retry-after` included, so a 429 cannot
   tell "refused" from "spent" — and the header does not either: it reported
   15-18 h while the same IP answered 200 again within 10-16 minutes

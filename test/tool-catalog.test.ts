@@ -21,6 +21,7 @@ import {
   toolAliases,
   toolFingerprint,
 } from '../src/tool-catalog.ts'
+import { DEFAULT_TOOL_DESCRIPTIONS } from '../src/adapter/messages.ts'
 import { makeBridgeHandlers } from '../src/ip-pool-settings/handlers.ts'
 
 function tempDir(): string {
@@ -44,6 +45,30 @@ test('a tool the client never ships keeps its name and the host text', () => {
   assert.equal(shape.wireSource, 'identity')
   assert.equal(shape.description, undefined)
   assert.equal(shape.descriptionSource, 'host')
+})
+
+test('a shipped default spelling is a builtin, and its text ships with it', () => {
+  // The defaults replaced per-machine 工具名录 overrides: a fresh state
+  // directory must ride the same wire, so they live in the built-in tables.
+  const search = resolveToolShape('web_search')
+  assert.equal(search.wire, 'websearch')
+  assert.equal(search.wireSource, 'builtin')
+  assert.equal(search.description, undefined)
+  assert.equal(search.descriptionSource, 'host')
+
+  const tree = resolveToolShape('timeline_tree')
+  assert.equal(tree.wire, 'task_timeline_tree')
+  assert.equal(tree.wireSource, 'builtin')
+  assert.equal(tree.descriptionSource, 'builtin')
+  assert.equal(tree.description, DEFAULT_TOOL_DESCRIPTIONS.timeline_tree)
+  // The text names the tool by the spelling that actually rides the wire.
+  assert.match(tree.description ?? '', /task_timeline_tasks/)
+  assert.equal(tree.description?.includes('with timeline_tasks'), false)
+
+  // The operator still outranks the default.
+  const custom = resolveToolShape('web_search', { web_search: { wire: 'zzz_search' } })
+  assert.equal(custom.wire, 'zzz_search')
+  assert.equal(custom.wireSource, 'custom')
 })
 
 test('an override outranks the built-in table, and an empty field restores it', () => {
@@ -176,6 +201,24 @@ test('the row carries the text that rode the wire, so the editor can prefill it'
       seen: Record<string, { description?: string }>
     }
     assert.equal(onDisk.seen.create_goal?.description, 'Goal text')
+    catalog.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a shipped text row prefills what rides the wire, not the host wording', () => {
+  const dir = tempDir()
+  try {
+    const catalog = new ToolCatalog({ dir })
+    catalog.observe([tool('timeline_tree', 'Start a tree; add tasks with timeline_tasks.')])
+    const row = catalog.view().rows.find((entry) => entry.name === 'timeline_tree')!
+    assert.equal(row.wire, 'task_timeline_tree')
+    assert.equal(row.descriptionSource, 'builtin')
+    // What the editor opens AND what "恢复内建" restores: the cross-reference
+    // has to read as the wire vocabulary in both.
+    assert.equal(row.description, DEFAULT_TOOL_DESCRIPTIONS.timeline_tree)
+    assert.equal(row.builtinDescription, DEFAULT_TOOL_DESCRIPTIONS.timeline_tree)
     catalog.dispose()
   } finally {
     rmSync(dir, { recursive: true, force: true })

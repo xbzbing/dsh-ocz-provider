@@ -22,7 +22,13 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-import { CLIENT_TOOL_DESCRIPTIONS, TOOL_NAME_ALIASES, WIRE_TOOL_RENAMES } from './adapter/messages.ts'
+import {
+  CLIENT_TOOL_DESCRIPTIONS,
+  DEFAULT_TOOL_DESCRIPTIONS,
+  DEFAULT_WIRE_SPELLINGS,
+  TOOL_NAME_ALIASES,
+  WIRE_TOOL_RENAMES,
+} from './adapter/messages.ts'
 import { stateDir } from './paths.ts'
 
 /** One tool entry as a request or the host registry spells it. */
@@ -79,8 +85,9 @@ export interface ToolCatalogRow {
   wireSource: 'custom' | 'builtin' | 'identity'
   /** The description text that would ride the wire. */
   description: string
-  /** `client` = the official client's own wording, `custom` = operator, `host` = dsh's. */
-  descriptionSource: 'client' | 'custom' | 'host'
+  /** `client` = the official client's own wording, `custom` = operator,
+   *  `builtin` = the text this plugin ships, `host` = dsh's. */
+  descriptionSource: 'client' | 'custom' | 'builtin' | 'host'
   chars: number
   state: ToolRowState
   /** What the built-in tables alone would send: the editor's prefill fallback
@@ -108,13 +115,14 @@ export interface ToolCatalogView {
   rows: ToolCatalogRow[]
 }
 
-/** How a name would ride the wire, merge order: operator > our table > as-is. */
+/** How a name would ride the wire, merge order: operator > measured rename >
+ *  shipped default spelling > as-is. */
 export interface ResolvedToolShape {
   wire: string
   wireSource: 'custom' | 'builtin' | 'identity'
   /** Undefined means "keep the host text" (still runs rewriteToolText). */
   description?: string
-  descriptionSource: 'client' | 'custom' | 'host'
+  descriptionSource: 'client' | 'custom' | 'builtin' | 'host'
 }
 
 /** sha256 of the client name's description, truncated — a rewrite detector. */
@@ -129,6 +137,11 @@ export function toolFingerprint(names: readonly string[]): string {
 
 /** A tool wire name the lane and the client both accept. */
 const WIRE_NAME = /^[A-Za-z0-9_-]{1,64}$/
+
+/** The spelling this plugin ships for a host name; the measured table wins. */
+function builtinWireOf(name: string): string | undefined {
+  return WIRE_TOOL_RENAMES[name] ?? DEFAULT_WIRE_SPELLINGS[name]
+}
 
 /** Why a proposed override was refused, or undefined when it is usable. */
 export type OverrideRejection = 'tool-unknown' | 'wire-invalid' | 'wire-taken'
@@ -155,7 +168,7 @@ export function resolveToolShape(
   overrides: Readonly<Record<string, ToolOverride>> = {},
 ): ResolvedToolShape {
   const custom = overrides[name]
-  const builtinWire = WIRE_TOOL_RENAMES[name]
+  const builtinWire = builtinWireOf(name)
   const customWire = custom?.wire !== undefined && custom.wire !== '' ? custom.wire : undefined
   const wire = customWire ?? builtinWire ?? name
   const wireSource = customWire !== undefined ? 'custom' : builtinWire !== undefined ? 'builtin' : 'identity'
@@ -169,6 +182,10 @@ export function resolveToolShape(
   const clientText = CLIENT_TOOL_DESCRIPTIONS[name]
   if (clientText !== undefined) {
     return { wire, wireSource, description: clientText, descriptionSource: 'client' }
+  }
+  const shippedText = DEFAULT_TOOL_DESCRIPTIONS[name]
+  if (shippedText !== undefined) {
+    return { wire, wireSource, description: shippedText, descriptionSource: 'builtin' }
   }
   return { wire, wireSource, descriptionSource: 'host' }
 }
@@ -433,7 +450,7 @@ export class ToolCatalog {
    */
   saveOverride(name: string, override: ToolOverride): { ok: true } | { ok: false; reason: OverrideRejection } {
     const doc = this.document()
-    if (doc.seen[name] === undefined && WIRE_TOOL_RENAMES[name] === undefined) return { ok: false, reason: 'tool-unknown' }
+    if (doc.seen[name] === undefined && builtinWireOf(name) === undefined) return { ok: false, reason: 'tool-unknown' }
     const wire = override.wire?.trim() ?? ''
     if (wire !== '' && !WIRE_NAME.test(wire)) return { ok: false, reason: 'wire-invalid' }
     if (wire !== '' && wire !== name) {
@@ -442,6 +459,11 @@ export class ToolCatalog {
       }
       for (const [otherName, builtin] of Object.entries(WIRE_TOOL_RENAMES)) {
         if (otherName !== name && builtin === wire && doc.overrides[otherName]?.wire === undefined) {
+          return { ok: false, reason: 'wire-taken' }
+        }
+      }
+      for (const [otherName, shipped] of Object.entries(DEFAULT_WIRE_SPELLINGS)) {
+        if (otherName !== name && shipped === wire && doc.overrides[otherName]?.wire === undefined) {
           return { ok: false, reason: 'wire-taken' }
         }
       }
