@@ -214,6 +214,14 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
   const validation = blocker
     ?? (formFailure === null ? null : { message: t(formFailure.reason), group: formFailure.group })
   const dirty = writes.length > 0 || headerOps.length > 0 || contextOps.length > 0 || validation !== null
+  /**
+   * The master switch is a DRAFT until Save: an unmarked toggled-but-unsaved
+   * switch reads as "the pool is enabled" while the host still has it off.
+   */
+  const enabledDirty = writes.some((write) => write.field === 'enabled')
+  /** The host saved the switch on but the routing layer is not up: show why. */
+  const enabledNotAssembled = status !== null && status.settingsEnabled === true && status.enabled !== true
+  const assemblyDetail = (status?.assemblyError ?? '') !== '' ? status?.assemblyError ?? '' : t('statsPoolNoError')
   const available = ready && settings !== undefined
   const writable = available && snapshot.writable
   const locked = !writable || saving
@@ -390,6 +398,14 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
         <div className={styles.settingRowText}>
           <span className={styles.settingRowTitle}>{t('enabled')}</span>
           <span className={styles.fieldHint}>{t('enabledHint')}</span>
+          {enabledDirty && (
+            <span className={styles.saveStatus} data-testid="enabled-unsaved">{t('enabledUnsaved')}</span>
+          )}
+          {!enabledDirty && enabledNotAssembled && (
+            <span className={styles.saveStatusError} data-testid="enabled-not-assembled">
+              {t('enabledNotAssembled', { error: assemblyDetail })}
+            </span>
+          )}
         </div>
       </div>
       {/* Gated on the running pool, not the draft switch: an unsaved toggle

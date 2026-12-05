@@ -19,6 +19,7 @@ import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { bridgeErrorText, exitAction, postBridge, probeAction, toolCatalogAction, type ExitAction, type ToolCatalogAction } from './bridge-client.ts'
 import { exitRowState, exitRowStateRank } from './exit-state.ts'
+import { poolOffNotice } from './pool-notice.ts'
 import type { ExitRowView, TokenTotalsView, ToolCatalogView } from './types.ts'
 import { ToolCatalogPanel } from './ToolCatalogPanel.tsx'
 import { PinIcon, ProbeIcon, RotateIcon, UnpinIcon } from './icons.tsx'
@@ -523,17 +524,8 @@ export function ExitStatsEntry({ wide, t }: ExitStatsEntryProps) {
               )}
           </p>
         )}
-        {poolOff && (
-          <p className={shared.status}>
-            {/* Three different faults used to share one sentence: the switch is
-                off, the routing layer yielded to another dispatcher plugin (R1),
-                or the pool never assembled at all. */}
-            {status?.deferredReason !== undefined && status.deferredReason !== ''
-              ? t('statsPoolDeferred', { reason: status.deferredReason })
-              : status?.runtimeReady === false
-                ? t('statsPoolNotReady')
-                : t('statsPoolOff')}
-          </p>
+        {poolOff && status !== null && (
+          <p className={shared.status}>{poolOffNotice(status, t)}</p>
         )}
         {!poolOff && (status?.composedUnder ?? '') !== '' && (
           <p className={shared.status}>

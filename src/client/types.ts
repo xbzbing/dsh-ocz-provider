@@ -166,6 +166,16 @@ export interface ToolCatalogView {
 /** Bridge /status view. Optional fields are absent on older host snapshots. */
 export interface PoolStatusView {
   zenUserAgent?: string
+  /**
+   * The PERSISTED switch (`ipPool.enabled`), not the runtime `enabled` below.
+   * Absent on older host snapshots, which is why the status line falls back to
+   * the runtime-only wording.
+   */
+  settingsEnabled?: boolean
+  /** Why the last assembly failed (empty = it did not). Absent when old. */
+  assemblyError?: string
+  /** When that failure happened (0 = never). Absent when old. */
+  assemblyFailedAt?: number
   /** The pool runtime is running (not the draft switch on the card). */
   enabled: boolean
   /** Whether the pool runtime exists at all (absent on older host snapshots). */
