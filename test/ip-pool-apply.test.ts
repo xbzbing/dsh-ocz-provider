@@ -1,7 +1,7 @@
 /**
- * IP-5 live-apply tests: the apply controller over the DSH 0.1.7 settings
+ * IP-5 live-apply tests: the apply controller over the DSH 0.2.2 settings
  * model — a stable volatile reference plus `loader/volatile-update` instead of
- * the 0.1.1 `ctx.settings.register()/watch()` scope. Boot-time enable,
+ * the older `ctx.settings.register()/watch()` scope. Boot-time enable,
  * event-driven reconfigure (enabled flip included) and the section-shape
  * mapping from either layer's spelling. The real startIpPool is replaced
  * through the assemble seam, so no undici or global dispatcher is ever
@@ -51,9 +51,9 @@ const ordinary = (over: Partial<OrdinaryPluginConfig> = {}): OrdinaryPluginConfi
   resolveConfig({ ...over } as never)
 
 /**
- * A DSH 0.1.7-shaped host: the Loader hands `apply()` a stable volatile
+ * A DSH 0.2.2-shaped host: the Loader hands `apply()` a stable volatile
  * reference, commits a settings save into it, and announces it with
- * `loader/volatile-update`. No `register`, no `watch` — the 0.1.7 contract.
+ * `loader/volatile-update`. No `register`, no `watch` — the 0.2.2 contract.
  */
 function makeVolatileHost(initial?: AnyIpPoolSection) {
   let current: IpPoolSettings = resolveIpPoolSettings(initial)

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import { Config, defaults, resolveConfig } from '../src/config.ts'
 import { resolveIpPoolSettings } from '../src/ip-pool-settings/namespace.ts'
@@ -56,4 +57,15 @@ test('Config declares and bounds the stream watchdog windows, undefined when uns
   // plain ordinary half apply() hands it, untouched by `defaults`.
   assert.equal(resolveConfig({ firstEventMs: 300 }).firstEventMs, 300)
   assert.equal(resolveConfig().firstEventMs, undefined)
+})
+
+test('the manifest declares the DSH floor this build supports', () => {
+  // `engines.dsh` is what the host's plugin manager evaluates (an own range
+  // decides alone, peer dependencies are ignored), so the floor must travel
+  // with the package instead of living in a comment.
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+    engines?: { node?: string; dsh?: string }
+  }
+  assert.equal(manifest.engines?.dsh, '>=0.2.2')
+  assert.equal(manifest.engines?.node, '>=20')
 })

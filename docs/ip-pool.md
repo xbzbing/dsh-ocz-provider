@@ -568,6 +568,8 @@ POST {zen}/v1/chat/completions
 
 ## 5. 设置页（DSH 设置 → 插件 → oc2dsh 详情）
 
+**版本下限 0.2.2**（`engines.dsh`）：0.1.x 的宿主形状、`settingsScope` 与 list-entry 插件页兼容分支连同测试已删除；下面的 0.1.7 修订记录是历史决策，不再描述受支持的形状。
+
 复刻 dsh-llm-proxy 验证过的三层结构，但按本机宿主实测裁剪（2026-09-05 基于 `@deepseek-ai/dsh@0.1.1-rc.2`；**0.1.7 修订**：入口从旧的「可配置插件」tab 移到插件详情页的 `plugins.item` 槽位，namespace 变成 Loader entry id `oc2dsh`，可编辑字段是各顶层 volatile 节点）。
 
 - **settings 读写走官方通道，不建兜底**：宿主 `settings.describe/mutate` 对**所有已注册 namespace** 服务（源码核实无 allowlist；rc.6 才有硬编码清单），所以 dsh-llm-proxy 那套「官方 scope 不可用时切自建 bridge」的 compat 层我们**不做**。**2026-09-19 修订**：`ctx.settingsScope` 服务已被 DSH 移除，0.1.7 起改由 `@deepseek-ai/dsh-client-ui-settings` 提供的 `configForms` 服务承担；注入令牌必须同步改成 `configForms`，否则客户端停在 `pending (waiting for service: settingsScope)`、插件整体不激活。**0.1.7 终版修订**：卡片不再自己 `ctx.configForms.get(...)`，改用插件页交给 `view:'page'` 的 `ConfigPageForm`（`{ state, mutate }`），写路径 `form.mutate(ops, state.revision)`（字段级 path op，revision fencing 由 ConfigFormController 负责）；页面挂载门控用 `ctx.configForms.whileServed(['oc2dsh'], …)`，宿主不提供该 entry 设置时整张卡片不出现。
@@ -670,7 +672,7 @@ dsh-llm-proxy 的 bridge 有四个面（describe/mutate/models/test），前两�
 
 > **注入令牌与代码必须同步**：manifest 里的 `dsh.client.inject` 与 `src/client/index.ts` 导出的 `inject` 都会被宿主当作 fiber 依赖，多一个（或少一个）不存在的服务名，客户端就停在 `pending (waiting for service: X)`，整个插件不激活。`test/client-build.test.ts` 里有一条断言专门锁住两者一致。
 
-构建链随版本走：tsdown 0.15（仓库现有 devDep）+ lightningcss 1.32（dsh-llm-proxy 同版）+ client devDependencies 钉在 `0.1.7-rc.2`：`dsh-client-{locale,ui-slots,ui-primitives,ui-settings,ui-plugin-manager,ui-renderer}` + `@deepseek-ai/cordis ~4.0.4`（跟随 cordis-peer 一并对齐，`pnpm peers check` 干净）。`@deepseek-ai/dsh-client-runtime` 保留 `0.1.1-rc.2`：registry 上没有 0.1.7 发布，且客户端半已不再引用它（Context 类型直接取自 `@deepseek-ai/cordis`）。旧的 `dsh-client-ui-settings-plugins` 已删除——0.1.7 用 plugin-manager 的 `plugins.item` 取代了它。类型与构建期 externals 对齐宿主；运行时由宿主 seeds 提供，不进生产依赖。`build:client` 独立 script，`build`（宿主半）+ `build:client` 都进 `prepack`。
+构建链随版本走：tsdown 0.15（仓库现有 devDep）+ lightningcss 1.32（dsh-llm-proxy 同版）+ client devDependencies 钉在 `0.1.7-rc.2`：`dsh-client-{locale,ui-slots,ui-primitives,ui-settings,ui-plugin-manager,ui-renderer}` + `@deepseek-ai/cordis ~4.0.4`（跟随 cordis-peer 一并对齐，`pnpm peers check` 干净）。`@deepseek-ai/dsh-client-runtime`、`dsh-credentials`、`cordis-plugin-{include,loader}` 这些已无引用的 0.1.x 遗留 devDependency 在 0.2.2 下限时一并删除（Context 类型直接取自 `@deepseek-ai/cordis`）。旧的 `dsh-client-ui-settings-plugins` 已删除——0.1.7 用 plugin-manager 的 `plugins.item` 取代了它。类型与构建期 externals 对齐宿主；运行时由宿主 seeds 提供，不进生产依赖。`build:client` 独立 script，`build`（宿主半）+ `build:client` 都进 `prepack`。
 
 > **版本注意**：`ConfigForm` / `ConfigFormSnapshot` 从 0.1.7-alpha.1 才出现，0.1.1-rc.2 那版导出的是被移除的 `settingsScope`。但 `ConfigForm` 在 0.1.7 仍然保留，所以卡片只是**换了承载面**（`plugins.item` + 页给我们的 `ConfigPageForm`），内部 `ConfigFormModel`/`SettingsFormModel` 那套通用表单层不必引入——复杂的探活/出口表控件继续自己写，保存与丢弃交给共享 `SettingsForm` 外框。
 

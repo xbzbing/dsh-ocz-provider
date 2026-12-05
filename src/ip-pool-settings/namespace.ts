@@ -44,19 +44,13 @@ export interface VolatileRef<T> {
   get(): T
 }
 
-/** True when a value is one of the Loader's stable volatile references. */
-export function isVolatileRef<T>(value: unknown): value is VolatileRef<T> {
-  return typeof value === 'object' && value !== null && typeof (value as { get?: unknown }).get === 'function'
-}
-
 /**
- * Read a volatile reference, tolerating an absent one and a host that handed
- * over a plain object instead (a composition predating the `Config` export, or
- * a direct unit-test invocation of `apply()`).
+ * Read one volatile reference. A 0.2.2 Loader always hands a reference for a
+ * field marked `.volatile()`; an absent one (a unit-test composition that
+ * omits a node) reads as undefined.
  */
-export function readVolatile<T>(value: VolatileRef<T> | T | undefined): T | undefined {
-  if (value === undefined) return undefined
-  return isVolatileRef<T>(value) ? value.get() : value
+export function readVolatile<T>(value: VolatileRef<T> | undefined): T | undefined {
+  return value?.get()
 }
 
 /** docs/ip-pool.md §4.6 probe defaults (S3 first entry is the doc-mandated default). */

@@ -67,7 +67,7 @@ dsh plugin --profile web add file:$PWD
 
 `pnpm verify` 会先构建再 typecheck + 跑全部测试，所以门禁永远针对当前源码；单独跑 `pnpm test` 时如果还没有 `lib/`，产物相关的测试会跳过并提示先构建——而一个存在但过期的 `lib/`（改了源码没重建）仍然会让 `lib-fresh` 直接失败。
 
-需要 DSH（DeepSeek Harness）0.1.7 及以上、带 web profile（IP 池设置页依赖 0.1.7 的插件页契约）；Node.js ≥ 20（DSH 能跑就满足）；出站 HTTPS 需可达 `opencode.ai` 与 `models.dev`。
+需要 DSH（DeepSeek Harness）0.2.2 及以上（`engines.dsh` 会拦截更低版本）、带 web profile；Node.js ≥ 20（DSH 能跑就满足）；出站 HTTPS 需可达 `opencode.ai` 与 `models.dev`。
 
 ## 配置
 
@@ -146,8 +146,6 @@ https://opencode.ai/inference/v1   ← Authorization: Bearer public
 
 | 现象 | 可能原因与处理 |
 | --- | --- |
-| 启动页报 `Failed to load plugins … list slot "plugins.item" requires options.id`，或 IP 池条目没有配置页 | DSH 早于 0.1.7 的插件页契约。升级 DSH 到 0.1.7（推荐最新）；页面挂载门控是 `configForms.whileServed`，0.1.6 及更早上整页不出现，模型路由不受影响。 |
-| 安装插件后 DSH 0.1.7/0.2 无法启动，报 `pending … settingsScope` | 更新插件到 0.3.5；DSH 0.2 的 IP 池设置在插件页的 oc2dsh 条目里。 |
 | 只有 3 个模型 | 启动时网络未就绪，重试会在约 1 分钟内补齐；看 `adapter-status.json` 里的 `lastError`。 |
 | `lastError: "fetch failed"` 持续出现 | 出站 HTTPS 到 `opencode.ai` 被拦截；检查代理/VPN 规则。 |
 | 对话中报限流错误（`429 … Endpoint is unavailable`） | 匿名通道按 IP 限额，免费模型竞争大。[#51](https://github.com/FishBottle7/opencode2dsh/issues/51) 修复后，插件的 provider 重试策略会静默扛过 429 突发（10 次重试、5s/8s/10s/15s/20s/30s 阶梯间隔，之后封顶 30s，每步最坏约 208s），不再直接抛给用户；仍被打满时可降低思考强度、换一个竞争较小的 `-free` 模型，或在插件设置页开启 IP 池（多出口轮换）。 |

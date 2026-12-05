@@ -1,16 +1,15 @@
 /**
- * DSH 0.1.7 host-contract regression tests.
+ * DSH host-contract regression tests (floor: 0.2.2, `engines.dsh`).
  *
  * These pin the SHAPE of the host the plugin must survive, not internal
- * details: a 0.1.7 Loader hands `apply()` a stable volatile reference for the
+ * details: a 0.2.2 Loader hands `apply()` a stable volatile reference for the
  * `Config` field marked `.volatile()` and announces saves with
- * `loader/volatile-update`; `SettingsForms` offers `describe`/`mutate`/
- * `configure` — there is no `register(ns, schema)` and no `get(ns)`.
+ * `loader/volatile-update`; `SettingsForms` offers `mutate`/`configure` —
+ * `register(ns, schema)` and `get(ns)` are gone and must stay gone.
  *
- * The fake below is deliberately 0.1.7-only — every 0.1.1-only seam is
- * either absent or throws if touched, so code written against the 0.1.1
- * protocol fails here instead of silently working in tests and breaking on a
- * real host.
+ * The fake below is deliberately minimal — the removed seams throw if touched,
+ * so code written against an older protocol fails here instead of silently
+ * working in tests and breaking on a real host.
  */
 import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
@@ -50,7 +49,7 @@ function volatileRef(initial: AnyIpPoolSection = {}): VolatileRef<IpPoolSettings
   return ref
 }
 
-/** A DSH 0.1.7 SettingsForms, with the removed seams made poisonous. */
+/** A DSH 0.2.2 SettingsForms, with the removed seams made poisonous. */
 function settings17() {
   const configureCalls: Array<{ presentation: unknown; owner: unknown }> = []
   const mutations: Array<{ ns: string; ops: unknown }> = []
@@ -66,9 +65,9 @@ function settings17() {
         configureCalls.push({ presentation, owner })
         return () => {}
       },
-      // Removed in 0.1.7. If anything still reaches for these, fail loudly.
-      get: () => { throw new Error('0.1.7 removed settings.get(ns)') },
-      register: () => { throw new Error('0.1.7 removed settings.register(ns, schema)') },
+      // Removed before the 0.2.2 floor. If anything still reaches for these, fail loudly.
+      get: () => { throw new Error('settings.get(ns) was removed before the 0.2.2 floor') },
+      register: () => { throw new Error('settings.register(ns, schema) was removed before the 0.2.2 floor') },
     } as never,
   }
 }
@@ -102,7 +101,7 @@ const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 30))
 test('the plugin serves volatile settings nodes and the fiber needs only llm', async () => {
   assert.deepEqual([...inject], ['llm'], 'settings must not gate the fiber: SettingsForms is disabled headless')
 
-  // Config is what DSH 0.1.7 reads to decide what is editable. Each editable
+  // Config is what DSH 0.2.2 reads to decide what is editable. Each editable
   // surface is its own TOP-LEVEL `.volatile()` node (`ipPool`,
   // `zenClientVersion`, `modelContextWindows`): dsh-settings' volatileForm()
   // selects a node's whole plain schema, and a nested volatile is a
@@ -115,7 +114,7 @@ test('the plugin serves volatile settings nodes and the fiber needs only llm', a
   assert.equal(typeof (resolved.modelContextWindows as unknown as { get(): unknown }).get, 'function', 'modelContextWindows is a volatile reference')
 })
 
-test('a 0.1.7-shaped host registers the provider and claims its own settings page', async () => {
+test('a 0.2.2-shaped host registers the provider and claims its own settings page', async () => {
   const h = host()
   const s = settings17()
   h.base.settings = s.service
@@ -150,33 +149,10 @@ test('a settings save reaches the pool through loader/volatile-update', async ()
   assert.ok(h.ipPool.reads > before, 'the handler re-reads the reference instead of caching a snapshot')
 })
 
-test('a legacy 0.1.1 host with register()/get() still gets a provider route', async () => {
-  // Nothing here is called, so the absence of describe/configure only means the
-  // page is not claimed — the route must survive regardless.
-  const h = host()
-  h.base.settings = {
-    get: () => ({}),
-    mutate: async () => {},
-    register: () => { throw new Error('must not re-register under 0.1.7') },
-  } as never
-
-  apply(h.base, { ...Config({}), ipPool: h.ipPool })
-  await settle()
-  assert.deepEqual(h.registrations, [['oc2dsh']])
-})
-
 test('a headless composition with no settings service at all still registers', async () => {
   const h = host()
   delete h.base.settings
   apply(h.base, { ...Config({}), ipPool: h.ipPool })
-  await settle()
-  assert.deepEqual(h.registrations, [['oc2dsh']])
-})
-
-test('a host predating the Config export (plain ipPool object) still registers', async () => {
-  const h = host()
-  h.base.settings = settings17().service
-  apply(h.base, { ipPool: { enabled: false, manual: [] } })
   await settle()
   assert.deepEqual(h.registrations, [['oc2dsh']])
 })

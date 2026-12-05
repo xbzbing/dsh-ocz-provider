@@ -96,11 +96,6 @@ class ConfigForms extends Service {
   }
 }
 new ConfigForms(ctx)
-// A plugin injecting the absent `settingsScope` service must stay PENDING —
-// that is the boot blocker this check pins down.
-const old = ctx.plugin({ inject: ['slots', 'locale', 'settingsScope'], apply() {} })
-await old.await()
-assert.equal(old.state, 0, 'old client must remain PENDING without settingsScope')
 const current = ctx.plugin(client)
 await current.await()
 assert.equal(current.state, 2, 'adapted client must become ACTIVE')
@@ -116,8 +111,8 @@ await ungated.await()
 assert.equal(ungated.state, 2, 'an absent optional configForms service must not block the client')
 await withoutForms.fiber.dispose()
 
-// The dev dependency is the actual 0.1.7 SlotCore, whose plugin page uses
-// a list entry rather than 0.2's keyed installed-bundle row.
+// The dev dependency's SlotCore, whose plugin page also offers the older
+// `plugins.item` list entry rather than 0.2's keyed installed-bundle row.
 const { SlotCore: LegacySlotCore } = await import(pathToFileURL(pluginRequire.resolve('@deepseek-ai/dsh-client-ui-slots')).href)
 const legacyCore = new LegacySlotCore()
 legacyCore.register({ name: 'root', children: { 'plugins.item': { kind: 'list', scope: 'root' } } }, () => null)
@@ -281,4 +276,4 @@ await ctx.fiber.dispose()
 assert.equal(core.entriesOfSlot('plugins.bundle.config').length, 0)
 assert.equal(core.entriesOfSlot('settings.section').length, 0)
 assert.equal(core.entriesOfSlot('settings.section.icon').length, 0)
-console.log(JSON.stringify({ host: JSON.parse(readFileSync(join(host, 'package.json'), 'utf8')).version, client: 'ACTIVE (also without optional forms)', slots: slotsSource, bridge: 'fails closed without connection; honours requestRejection, admit and a host-admitted peer', server: 'ACTIVE', oldClient: 'PENDING (missing settingsScope)', rowSettings: 'registered and disposed', legacyListSettings: 'registered and disposed using 0.1.7 SlotCore', adapter: 'registered', livePool: 'applied and disposed' }, null, 2))
+console.log(JSON.stringify({ host: JSON.parse(readFileSync(join(host, 'package.json'), 'utf8')).version, client: 'ACTIVE (also without optional forms)', slots: slotsSource, bridge: 'fails closed without connection; honours requestRejection, admit and a host-admitted peer', server: 'ACTIVE', rowSettings: 'registered and disposed', legacyListSettings: 'registered and disposed using the plugins.item list entry', adapter: 'registered', livePool: 'applied and disposed' }, null, 2))

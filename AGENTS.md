@@ -20,6 +20,11 @@ at all, which is why it is not supported.
 Upstream this fork ported fixes from: `jasonxu114514/opencode2api` (the ported
 Go agent lives in git history; this tree is TypeScript only).
 
+Floor: DSH 0.2.2 (`engines.dsh` in package.json). Host shapes older than that
+(0.1.x `settingsScope`, the list-entry plugin page, raw patch objects handed to
+`apply()`) are not supported: their compatibility branches and tests are gone,
+so do not reintroduce a fallback for them.
+
 ## Layout
 
 ```

@@ -5,7 +5,7 @@ import { ModelCatalog, defaultCachePath, type CatalogSnapshot } from './adapter/
 import { opencodeUserAgent, setZenClientVersionReader } from './adapter/ids.ts'
 import { hostProjectAsync } from './adapter/project.ts'
 import { ZenAdapter, PROVIDER_ID } from './adapter/zen-adapter.ts'
-import { Config, ordinaryConfig, resolveConfig, type Opencode2dshConfig, type ResolvedPluginConfig } from './config.ts'
+import { Config, ordinaryConfig, resolveConfig, type ResolvedPluginConfig } from './config.ts'
 import type { ModelContextWindows } from './model-context.ts'
 import { applyIpPoolSettings, type IpPoolController } from './ip-pool-settings/apply.ts'
 import { mirrorLogToFile } from './log-file.ts'
@@ -55,9 +55,9 @@ export interface PluginContext {
     ): Promise<ReadonlyArray<{ sessionId?: unknown; status?: unknown; value?: { title?: { title?: unknown } } | undefined }>>
   }
   /**
-   * DSH 0.1.7 `SettingsForms` (dsh-settings). `configure` is how a plugin
+   * DSH 0.2.2 `SettingsForms` (dsh-settings). `configure` is how a plugin
    * claims its own settings page instead of letting the domain auto-generate
-   * one; `mutate` is the pin write path. The 0.1.1 `register()/watch()` scope
+   * one; `mutate` is the pin write path. The older `register()/watch()` scope
    * seam is gone and deliberately not re-declared.
    */
   settings?: {
@@ -87,7 +87,7 @@ export interface PluginContext {
 
 export const name = 'oc2dsh'
 /**
- * The plugin's own settings schema. DSH 0.1.7 reads this export to decide
+ * The plugin's own settings schema. DSH 0.2.2 reads this export to decide
  * which fields are editable in 设置 → 插件 and under which namespace (the
  * Loader entry id), so it must be named `Config` on the plugin runtime.
  */
@@ -95,7 +95,7 @@ export { Config } from './config.ts'
 /**
  * Only `llm` gates this fiber, because the Zen lane needs nothing else: its
  * credential is the literal `'public'` and the ip-pool settings ride the
- * `Config` volatile reference. DSH 0.1.7 composes `ctx.settings` as
+ * `Config` volatile reference. DSH 0.2.2 composes `ctx.settings` as
  * `SettingsForms`, which injects `['configEditor', 'profileContext']` and
  * ships disabled wherever no `profileContext` exists (headless/CLI) —
  * demanding it here would keep the fiber (and the provider route) from
@@ -103,19 +103,15 @@ export { Config } from './config.ts'
  * through `ctx.inject` instead.
  */
 export const inject = ['llm'] as const
-export function apply(ctx: PluginContext, config: ResolvedPluginConfig | Opencode2dshConfig = {}): void {
-  // A host that predates the `Config` export hands over the raw patch object
-  // (no volatile reference); readVolatile copes with both spellings.
-  const resolved = config as ResolvedPluginConfig
-  const cfg = resolveConfig(config as Opencode2dshConfig)
+export function apply(ctx: PluginContext, config: ResolvedPluginConfig): void {
   // The Zen client version is volatile, but every sender reads it at request
   // time (chat adapter, catalog refresh, admission probes), so the reader is
   // registered here — before the adapter — and the first /models fetch already
   // carries it. Empty falls back to the built-in release.
-  const releaseZenVersion = setZenClientVersionReader(() => readVolatile<string>(resolved.zenClientVersion))
+  const releaseZenVersion = setZenClientVersionReader(() => readVolatile<string>(config.zenClientVersion))
   if (typeof ctx.effect === 'function') ctx.effect.call(ctx, () => releaseZenVersion)
   // Cordis accepts disposal effects; readiness objects are invalid effects.
-  applyAdapter(ctx, resolved, () => readVolatile<IpPoolSettings>(resolved.ipPool))
+  applyAdapter(ctx, config, () => readVolatile<IpPoolSettings>(config.ipPool))
 }
 
 /**

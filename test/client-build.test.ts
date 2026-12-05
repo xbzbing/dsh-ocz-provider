@@ -87,7 +87,7 @@ test('client mounts on the Plugins page while the Host serves the entry', NO_BUN
 
 test('client reads and writes settings through the page-supplied ConfigPageForm', NO_BUNDLE, () => {
   const source = bundle()
-  // DSH 0.1.7 removed `settingsScope` and the injected `scope/useSnapshot`
+  // DSH removed `settingsScope` and the injected `scope/useSnapshot`
   // pair. The Plugins page now hands the page a ConfigPageForm
   // (`{ state, mutate }`) for the served entry.
   assert.ok(source.includes('configForms'), 'the configForms service is used')

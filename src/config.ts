@@ -126,7 +126,7 @@ export function resolveConfig(config: Opencode2dshConfig = {}): ResolvedConfig {
 
 /**
  * The plugin's `Config` — the whole DSH settings contract in one schema.
- * DSH 0.1.7 has no imperative `ctx.settings.register(ns, schema)`: a plugin
+ * DSH 0.2.2 has no imperative `ctx.settings.register(ns, schema)`: a plugin
  * declares editable settings by exporting this schema, and dsh-settings derives
  * the served namespace from the Loader entry id. Three consequences shape it:
  *
