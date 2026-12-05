@@ -1,6 +1,6 @@
 # 免费车道的指纹门禁：实测记录
 
-最后一次更新：2026-11-16。这是 `AGENTS.md`「The free-lane gate」一节的证据档：
+最后一次更新：2026-12-05。这是 `AGENTS.md`「The free-lane gate」一节的证据档：
 改线路代码之前先在这里找到对应的一手测量，不要凭推断改。`src/adapter/messages.ts`
 （`ensureFreeLaneShape`）、`src/adapter/ids.ts`、`src/adapter/gate-tools.ts` 只承载
 「请求必须满足什么」；这里回答「为什么是这样」。
@@ -354,3 +354,35 @@ reached every family this machine has.
 literal text.`），客户端 `file_edit` 是 950 字符；`skill` 两边分别是 139 / 130 字符但
 措辞完全不同。以后 0.2.2 的 `apply_patch`（客户端叫 `patch`）是下一个预防候选，未实测，
 未映射。
+
+## 2026-12-05：Desktop 2.4.4 / 2.4.5 升级复查（UA 已可配置）
+
+Desktop 自更新到 2.4.5（App 内 `Contents/Resources/opencode-cli`，UA
+`opencode/latest/2.4.5/cli`）。把 `docs/local/capture-214/probe.cjs` 指向真机
+二进制，在 loopback 各抓了一份 2.4.4 / 2.4.5 的完整请求（只到 127.0.0.1）：
+
+- 请求头仍是 16 个，名称、大小写、顺序与 2.1.4 配方逐字相同，仍无
+  `x-opencode-request`；`x-opencode-session` / `-session-id` /
+  `x-session-affinity` / `x-session-id` 仍同值；project 仍 40-hex；body 键序
+  `model, messages, tools, stream, stream_options, max_completion_tokens`
+  不变；工具仍 12 个同名；二进制仍内嵌 Bun v1.4.4。
+- 源码 tag `v2.3.0..v2.4.5`：`identifier.ts`、`session-id.ts`、`affinity.ts`、
+  `session/system-prompt.ts` 无 diff；`model-request.ts` 只改管道（headers
+  字面量与顺序不变，`providerOptions` 改名 `native`，`route` 换 `Api`）；
+  `openai-chat.ts` 只改内部（`LLMEvent`→`StreamEvent`、`flattenTools`）。
+- 真正变的只有工具文案/参数（2.1.4 配方 vs 2.4.5 抓包）：
+  - `read` 描述去掉 `Images and PDFs are presented directly to the model.`；
+    `read.offset` 去掉 `minimum: 0`；
+  - `shell` 的 timeout 句改为 `Commands still running after their timeout move
+    to the background.`，并新增 `The current session ID is available in the
+    OPENCODE_SESSION_ID environment variable.`；`timeout` 参数描述同步改；
+  - `edit` 描述与 `CLIENT_TOOL_DESCRIPTIONS` 逐字相同；`skill` 变长但仍包含
+    插件文本。
+- 实测（同一出口、同一 body，只换 UA，`docs/local/ua-probe.mts`）：
+  2.3.0 → 200、2.4.4 → 200、2.4.5 → 200（回复 `pong`）。**门禁不钉版本段**，
+  2.1.4 的 shell/read 文案在 2.4.5 下仍被接受。
+- 因此 2.4.x 不需要任何线形改动。同一提交把 UA 版本段从常量改成设置项
+  （`zenClientVersion`，`src/zen-client-version.ts` 内置默认 2.4.5），并删掉了
+  自定义请求头与 `userAgent` 两处覆盖：跟随客户端升级从此是面板上改一个版本号，
+  channel `latest` 与 `cli` 仍钉死在代码里。工具文案保持 2.1.4 不动，等门禁真的
+  拒绝再按 429 定位。
