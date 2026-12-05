@@ -12,7 +12,7 @@
  * `['modelContextWindows']` node. All share one revision and save. Pins never
  * write settings directly: they go through the bridge's /exit action.
  */
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useSyncExternalStore, useState } from 'react'
 import type { ReactNode } from 'react'
 import { SettingsForm, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -40,12 +40,13 @@ import { UsageGroup } from './groups/UsageGroup.tsx'
 import { ModelContextEditor } from './ModelContextEditor.tsx'
 import { OverviewBar } from './OverviewBar.tsx'
 import { RequestHeadersEditor } from './RequestHeadersEditor.tsx'
+import { SettingsTabs } from './SettingsTabs.tsx'
+import { tabForGroup, type SettingsTab } from './settings-navigation.ts'
 import { modelContextWriteOps, poolWriteOps, requestHeadersWriteOps, usageScopeWriteOps } from './settings-writes.ts'
 import type { ConfigPageForm, ConfigPathOp, IpPoolCardLocale, UsageScopeView } from './types.ts'
 import { usePoolStatus } from './usePoolStatus.ts'
-import { formatModelContextWindows, sanitizeModelContextWindows } from '../model-context.ts'
+import { formatModelContextWindows, parseModelContextWindows, sanitizeModelContextWindows } from '../model-context.ts'
 import { formatRequestHeaders, normalizeRequestHeaders, parseRequestHeaders } from '../request-headers.ts'
-import shared from './shared.module.css'
 import styles from './form.module.css'
 
 export type { ConfigPageForm, ConfigPathOp, IpPoolCardLocale, IpPoolSettingsValue } from './types.ts'
@@ -114,7 +115,8 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
   const [contextText, setContextText] = useState('')
   const [headerConflict, setHeaderConflict] = useState(false)
   const acceptedHeadersRef = useRef('')
-  const contextHydratedRef = useRef(false)
+  const [contextConflict, setContextConflict] = useState(false)
+  const acceptedContextRef = useRef('')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   /** The last save's failure: the only error that flips the SettingsForm chrome. */
@@ -127,6 +129,8 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
   const [groups, setGroups] = useState<Record<GroupId, boolean>>(() => loadGroupState())
   const [highlightGroup, setHighlightGroup] = useState<GroupId | null>(null)
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const navigationId = useId()
+  const [activeTab, setActiveTab] = useState<SettingsTab>('routing')
 
   // 1s while probing, 3s otherwise; not gated on the pool switch, because the
   // usage ledger also records traffic with the pool off.
@@ -148,13 +152,22 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
   useEffect(() => {
     if (!ready) return
     setPool((current) => followServed(current, servedForm))
-    if (!contextHydratedRef.current) {
-      contextHydratedRef.current = true
-      // Lenient on purpose: a hand-edited profile patch must not blank the
-      // card, and the draft is re-validated strictly on save.
-      setContextText(formatModelContextWindows(sanitizeModelContextWindows(snapshot?.value?.modelContextWindows ?? {})))
-    }
   }, [ready, servedForm]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Both settings entrances share accepted values, never another editor's draft.
+  useEffect(() => {
+    if (snapshot?.status !== 'ready') return
+    const next = formatModelContextWindows(sanitizeModelContextWindows(snapshot.value?.modelContextWindows ?? {}))
+    let draft = contextText
+    try { draft = formatModelContextWindows(parseModelContextWindows(contextText)) } catch { /* Keep invalid drafts editable. */ }
+    if (contextText === acceptedContextRef.current || draft === next) {
+      acceptedContextRef.current = next
+      setContextText(next)
+      setContextConflict(false)
+    } else if (next !== acceptedContextRef.current) {
+      setContextConflict(true)
+    }
+  }, [snapshot?.status, snapshot?.value]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Follow external header saves only while pristine. A competing save must
   // never turn an unrelated IP-pool edit into a stale header overwrite.
@@ -199,7 +212,9 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
     ? null
     : { message: t('poolConflict', { field: conflicts.map((field) => t(FIELD_LABEL[field])).join(' · ') }), group: FIELD_GROUP[conflicts[0]!] }
   let contextOps: ConfigPathOp[] = []
-  let contextFailure: ValidationFailure | null = null
+  let contextFailure: ValidationFailure | null = contextConflict
+    ? { message: t('modelContextConflict'), group: 'models' }
+    : null
   try {
     contextOps = modelContextWriteOps(
       contextText,
@@ -231,6 +246,7 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
   // loading early-return to keep the hook order stable.
   useEffect(() => {
     const group = validation?.group
+    if (validation !== null) setActiveTab(tabForGroup(group ?? null))
     if (group == null) return
     setGroups((current) => (current[group] ? current : { ...current, [group]: true }))
     setHighlightGroup(group)
@@ -239,7 +255,13 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
   }, [validation?.group, validation?.message]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (snapshot?.status === 'loading') {
-    return <p className={shared.status}>{t('statusLoading')}</p>
+    return (
+      <div className={styles.loading} role="status" aria-busy="true">
+        <span>{t('statusLoading')}</span>
+        <div className={styles.skeleton} />
+        <div className={styles.skeleton} />
+      </div>
+    )
   }
 
   /** Patch the draft; any edit retires the saved note. */
@@ -289,7 +311,10 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
     const headers = formatRequestHeaders(normalizeRequestHeaders(snapshot?.value?.requestHeaders ?? {}))
     acceptedHeadersRef.current = headers
     setHeadersText(headers)
-    setContextText(formatModelContextWindows(sanitizeModelContextWindows(snapshot?.value?.modelContextWindows ?? {})))
+    const context = formatModelContextWindows(sanitizeModelContextWindows(snapshot?.value?.modelContextWindows ?? {}))
+    acceptedContextRef.current = context
+    setContextText(context)
+    setContextConflict(false)
     setHeaderConflict(false)
     setSaved(false)
     setError(null)
@@ -380,8 +405,21 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
   const exitsSummary = status === null
     ? t('summaryUnset')
     : t('footerUsable', { usable: String(status.availableTotal), total: String(status.total) })
+  const liveLabel = status === null || statusError !== null ? 'settingsUnavailable'
+    : poolRunning ? 'settingsLive' : status.settingsEnabled ? 'settingsPending' : 'settingsDirect'
 
   return (
+    <div className={styles.workspace}>
+    <header className={styles.pageHeader}>
+      <span className={styles.providerMark} aria-hidden="true">Z</span>
+      <div className={styles.pageHeading}>
+        <h2>{t('settingsTitle')}</h2>
+        <p>{t('settingsSubtitle')}</p>
+      </div>
+      <span className={styles.liveState} data-active={poolRunning && statusError === null}>
+        <span className={styles.liveDot} aria-hidden="true" />{t(liveLabel)}
+      </span>
+    </header>
     <SettingsForm labels={formLabels(t)} state={shell} onSave={() => { void handleSave() }} onDiscard={handleDiscard}>
     <div className={styles.body} data-testid="ip-pool-form">
       {/* Master switch: the page's primary control, status strip right under.
@@ -412,6 +450,11 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
           has nothing to show yet. */}
       <OverviewBar status={poolRunning ? status : null} t={t} />
 
+      <SettingsTabs id={navigationId} active={activeTab} onChange={setActiveTab} t={t} />
+      <div className={styles.tabPanel} role="tabpanel" id={`${navigationId}-panel-routing`}
+        aria-labelledby={`${navigationId}-tab-routing`} hidden={activeTab !== 'routing'} tabIndex={0}>
+      <p className={styles.panelHint}>{t('settingsRoutingHint')}</p>
+      <div className={styles.localSettings}>
       {/* 本地出口兜底: what a pool MISS means. Off (the default) fails the
           request so this machine's IP never reaches the upstream; On falls
           back to a direct connection. A 本机 pin is honoured either way. */}
@@ -447,6 +490,7 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
         </div>
       </div>
 
+      </div>
       <SourcesGroup
         form={form}
         edit={edit}
@@ -485,6 +529,23 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
         onProbeAll={() => probe({ scope: 'all' })}
       />
 
+      {poolRunning && (
+        <Group id="exits" title={t('groupExits')} summary={exitsSummary} {...chrome('exits')}>
+          <ExitTable
+            status={status}
+            t={t}
+            busy={actionBusy}
+            onProbe={(id) => probe({ scope: 'exit', exitId: id })}
+            onPin={pinExit}
+            onRotate={rotateExit}
+          />
+        </Group>
+      )}
+      </div>
+
+      <div className={styles.tabPanel} role="tabpanel" id={`${navigationId}-panel-usage`}
+        aria-labelledby={`${navigationId}-tab-usage`} hidden={activeTab !== 'usage'} tabIndex={0}>
+      <p className={styles.panelHint}>{t('settingsUsageHint')}</p>
       <UsageGroup
         scope={form.usageScope}
         usage={status?.usage}
@@ -493,7 +554,11 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
         chrome={chrome('usage')}
         onScope={(next) => { void setUsageScope(next) }}
       />
+      </div>
 
+      <div className={styles.tabPanel} role="tabpanel" id={`${navigationId}-panel-advanced`}
+        aria-labelledby={`${navigationId}-tab-advanced`} hidden={activeTab !== 'advanced'} tabIndex={0}>
+      <p className={styles.panelHint}>{t('settingsAdvancedHint')}</p>
       <Group id="headers" title={t('groupHeaders')} summary={headersSummary} {...chrome('headers')}>
         <RequestHeadersEditor
           text={headersText}
@@ -513,27 +578,20 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
         />
       </Group>
 
-      {poolRunning && (
-        <Group id="exits" title={t('groupExits')} summary={exitsSummary} {...chrome('exits')}>
-          <ExitTable
-            status={status}
-            t={t}
-            busy={actionBusy}
-            onProbe={(id) => probe({ scope: 'exit', exitId: id })}
-            onPin={pinExit}
-            onRotate={rotateExit}
-          />
-        </Group>
-      )}
+      </div>
 
       {validation !== null && <span role="alert" className={styles.saveStatusError}>{validation.message}</span>}
       {actionError !== null && <span role="status" className={styles.saveStatusError} data-testid="action-error">{actionError}</span>}
       {statusError !== null && <span className={styles.saveStatusError}>{t('refreshError')}</span>}
       {saved && error === null && <span className={`${styles.saveStatus} ${styles.saveStatusOk}`}>{t('saved')}</span>}
 
-      <p className={styles.compliance}>{t('copyCompliance')}</p>
+      <footer className={styles.compliance}>
+        <span>{t('copyCompliance')}</span>
+        <span className={styles.draftState}>{t(dirty ? 'settingsDraft' : 'settingsSynced')}</span>
+      </footer>
     </div>
     </SettingsForm>
+    </div>
   )
 }
 

@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { DisclosureRow, IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useId, type ReactNode } from 'react'
+import { IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { FormState, GroupId } from '../form-model.ts'
 import type { IpPoolCardLocale } from '../types.ts'
 import styles from '../form.module.css'
@@ -50,7 +50,7 @@ export interface GroupFormProps {
 }
 
 /**
- * One collapsible settings group: a DisclosureRow header with the title and a
+ * One collapsible settings group: a button header with the title and a
  * folded-state summary, and a body that stays MOUNTED while folded
  * (display:none) so half-typed list drafts and focus survive a fold.
  */
@@ -61,21 +61,20 @@ export function Group(props: GroupChrome & {
   children: ReactNode
 }): ReactNode {
   const { id, title, summary, open, highlight, onToggle, children } = props
+  const bodyId = useId()
   return (
     <section
       className={highlight ? `${styles.group} ${styles.groupHighlight}` : styles.group}
       data-group={id}
     >
-      <DisclosureRow
-        icon={<IconChevronDownOutlineRegular />}
-        title={title}
-        open={open}
-        expandable
-        expandOnRowClick
-        onToggle={onToggle}
-        collapsedContent={<span className={styles.groupSummary}>{summary}</span>}
-      />
-      <div className={open ? styles.groupBody : styles.groupBodyHidden}>
+      <h3 className={styles.groupHeading}>
+        <button className={styles.groupToggle} type="button" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
+          <span className={styles.groupTitle}>{title}</span>
+          <span className={styles.groupSummary}>{summary}</span>
+          <span className={styles.groupChevron} data-open={open}><IconChevronDownOutlineRegular /></span>
+        </button>
+      </h3>
+      <div id={bodyId} className={styles.groupBody} hidden={!open}>
         {children}
       </div>
     </section>

@@ -22,7 +22,7 @@ export function ModelContextEditor(props: {
       <label className={styles.field}>
         <span className={styles.fieldLabel}>{t('modelContextLabel')}</span>
         <textarea
-          className={styles.textarea}
+          className={styles.codeEditor}
           data-testid="field-modelContextWindows"
           aria-describedby={hintId}
           rows={4}

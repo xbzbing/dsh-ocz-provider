@@ -2,10 +2,173 @@
    Controls are dsh primitives (Switch/SegmentedControl/Button/Input/Tag/
    StateDot); this sheet owns layout and the pieces the primitives lack. */
 
+.workspace {
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+}
+
+.pageHeader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0 24px;
+}
+
+.providerMark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-brand-primary);
+  font: 600 24px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.pageHeading {
+  flex: 1;
+  min-width: 0;
+}
+
+.pageHeading h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -.02em;
+}
+
+.pageHeading p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.liveState {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.liveDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-idle-primary);
+}
+
+.liveState[data-active="true"] .liveDot {
+  background: var(--dsw-alias-state-success-primary);
+}
+
 .body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
+  min-width: 0;
+}
+
+.tabs {
+  display: flex;
+  gap: 24px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.tab {
+  position: relative;
+  padding: 12px 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.tab::after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: transparent;
+}
+
+.tab[aria-selected="true"] {
+  color: var(--dsw-alias-brand-primary);
+}
+
+.tab[aria-selected="true"]::after {
+  background: currentColor;
+}
+
+.tab:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
+.tab:focus-visible,
+.groupToggle:focus-visible,
+.tabPanel:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.tabPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.tabPanel[hidden],
+.groupBody[hidden] {
+  display: none;
+}
+
+.panelHint {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.localSettings {
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+}
+
+.localSettings .settingRow {
+  border: none;
+  background: transparent;
+  border-radius: 0;
+}
+
+.localSettings .settingRow + .settingRow {
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+}
+
+.skeleton {
+  height: 64px;
+  background: var(--dsw-alias-bg-layer-2);
+  border-radius: 8px;
 }
 
 .field {
@@ -40,7 +203,7 @@
 }
 
 .fieldHint {
-  color: var(--dsw-alias-label-tertiary, #6b7280);
+  color: var(--dsw-alias-label-secondary, #6b7280);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -67,6 +230,8 @@
 .fieldControl {
   display: flex;
   width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
 }
 
 /* Width tiers: a bare number reads fine in a short box, paths/URLs/UA want a
@@ -86,7 +251,9 @@
   outline-offset: -1px;
 }
 
-.input {
+.input,
+.textarea,
+.codeEditor {
   box-sizing: border-box;
   width: 100%;
   padding: 6px 8px;
@@ -98,13 +265,16 @@
   color-scheme: light;
 }
 
-.input:focus {
+.input:focus-visible,
+.textarea:focus-visible,
+.codeEditor:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary, #4f8cff);
   outline-offset: -1px;
 }
 
 :global(body[data-ds-dark-theme]) .input,
-:global(body[data-ds-dark-theme]) .textarea {
+:global(body[data-ds-dark-theme]) .textarea,
+:global(body[data-ds-dark-theme]) .codeEditor {
   color-scheme: dark;
 }
 
@@ -113,12 +283,19 @@
   white-space: pre-wrap;
 }
 
-.textarea {
-  composes: input;
+.textarea,
+.codeEditor {
   min-height: 56px;
   resize: vertical;
   font-family: inherit;
   line-height: 1.5;
+}
+
+.codeEditor {
+  min-height: 120px;
+  padding: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  line-height: 1.8;
 }
 
 .saveStatus {
@@ -142,10 +319,10 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--dsw-alias-border-l2, #d0d7de);
+  padding: 16px;
+  border: 1px solid var(--dsw-alias-border-l1, #d0d7de);
   border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-2, #f6f8fa);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 4%, var(--dsw-alias-bg-layer-1));
 }
 
 .settingRowText {
@@ -176,19 +353,62 @@
 .group {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--dsw-alias-border-l2, #d0d7de);
-  padding: 6px 0 10px;
+  min-width: 0;
+  border: 1px solid var(--dsw-alias-border-l1, #d0d7de);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.groupHeading {
+  margin: 0;
+}
+
+.groupToggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 16px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.groupToggle:hover {
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.groupTitle {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.groupChevron {
+  display: flex;
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  transition: transform 160ms ease;
+}
+
+.groupChevron[data-open="false"] {
+  transform: rotate(-90deg);
 }
 
 .groupSummary {
   margin-left: auto;
   padding-right: 2px;
-  max-width: 60%;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--dsw-alias-label-tertiary, #6b7280);
+  color: var(--dsw-alias-label-secondary, #6b7280);
   font-size: 12px;
+  font-weight: 400;
 }
 
 /* Content stays MOUNTED while collapsed (display:none) so half-typed list
@@ -196,13 +416,8 @@
 .groupBody {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  /* Align under the title: DisclosureRow's 16px leading box + 6px gap. */
-  padding: 8px 0 4px 22px;
-}
-
-.groupBodyHidden {
-  display: none;
+  gap: 16px;
+  padding: 0 16px 20px;
 }
 
 /* Validation auto-expand flash, so the eye finds the group that just opened. */
@@ -336,26 +551,75 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
-  padding: 8px 10px;
-  border: 1px solid var(--dsw-alias-border-l2, #d0d7de);
-  border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-2, #f6f8fa);
+  padding: 0 4px;
   font-size: 12px;
   color: var(--dsw-alias-label-secondary, #4b5563);
 }
 
 .compliance {
-  color: var(--dsw-alias-label-tertiary, #6b7280);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  color: var(--dsw-alias-label-secondary, #6b7280);
   font-size: 11px;
   line-height: 1.5;
-  border-top: 1px dashed var(--dsw-alias-border-l2, #d0d7de);
-  padding-top: 10px;
+  border-top: 1px solid var(--dsw-alias-border-l1, #d0d7de);
+  padding-top: 16px;
+}
+
+.draftState {
+  white-space: nowrap;
+}
+
+@container (max-width: 540px) {
+  .pageHeader {
+    flex-wrap: wrap;
+    padding-bottom: 16px;
+  }
+
+  .liveState {
+    width: 100%;
+  }
+
+  .tabs {
+    gap: 16px;
+  }
+
+  .tab {
+    font-size: 12px;
+  }
+
+  .localSettings .settingRow {
+    flex-wrap: wrap;
+  }
+
+  .localSettings .settingRowText {
+    flex-basis: 100%;
+  }
+
+  .groupToggle {
+    gap: 8px;
+    padding: 12px;
+  }
+
+  .groupBody {
+    padding: 0 12px 16px;
+  }
+
+  .fieldRow {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .groupHighlight,
   .listItemNew {
     animation: none;
+  }
+
+  .groupChevron {
+    transition: none;
   }
 
   .listItemNew {

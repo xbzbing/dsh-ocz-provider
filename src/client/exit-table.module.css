@@ -2,6 +2,8 @@
 
 .table {
   display: block;
+  /* Keep absolutely positioned accessible labels inside this scrollport. */
+  position: relative;
   overflow-x: auto;
   border: 1px solid var(--dsw-alias-border-l2, #d0d7de);
   border-radius: 8px;

@@ -22,7 +22,7 @@ export function RequestHeadersEditor(props: {
       <label className={styles.field}>
         <span className={styles.fieldLabel}>{t('requestHeadersLabel')}</span>
         <textarea
-          className={styles.textarea}
+          className={styles.codeEditor}
           data-testid="field-requestHeaders"
           aria-describedby={hintId}
           rows={4}
