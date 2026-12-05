@@ -140,7 +140,7 @@ export interface ToolCatalogRowView {
   description: string
   descriptionSource: 'client' | 'custom' | 'builtin' | 'host'
   chars: number
-  state: 'ok' | 'added' | 'drifted' | 'renamed' | 'gone'
+  state: 'ok' | 'added' | 'drifted' | 'renamed' | 'gone' | 'unseen'
   /** What the built-in tables alone send: the editor's prefill and the value
    *  that means "no override". */
   builtinWire: string

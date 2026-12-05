@@ -78,8 +78,15 @@ export interface ToolCatalogDocument {
   retired: Record<string, string>
 }
 
-/** The state a row's tool is in, relative to the baseline. */
-export type ToolRowState = 'ok' | 'added' | 'drifted' | 'renamed' | 'gone'
+/**
+ * The state a row's tool is in, relative to the baseline.
+ *
+ * `unseen` is the registry's own claim: the host CAN offer a tool this preset
+ * never sent. The baseline only ever holds observed names, so such a row is not
+ * drift — counting it as `added` left a permanent "N differ" that recording
+ * could never clear.
+ */
+export type ToolRowState = 'ok' | 'added' | 'drifted' | 'renamed' | 'gone' | 'unseen'
 
 /** One row of the modal's 工具名录 table. */
 export interface ToolCatalogRow {
@@ -621,11 +628,18 @@ export class ToolCatalog {
         description: tool.description,
       }
     }
+    // The diff is observed-vs-baseline: the baseline holds observed names only,
+    // and the registry's own list is a MAY-offer set, so a registry-only row is
+    // `unseen` rather than a change nobody can clear by recording.
+    const observed: Record<string, { descHash: string }> = {}
+    for (const [name, entry] of Object.entries(current)) {
+      if (entry.source === 'observed') observed[name] = { descHash: entry.descHash }
+    }
     // No baseline = nothing to compare against: every row would read "added",
     // which is noise on a fresh install. The header says the baseline is unset.
     const diff = doc.recordedAt === 0
       ? { added: [] as string[], removed: [] as string[], renamed: [] as Array<{ from: string; to: string }>, drifted: [] as string[] }
-      : diffToolSets(doc.baseline, current)
+      : diffToolSets(doc.baseline, observed)
     const addedSet = new Set(diff.added)
     const driftedSet = new Set(diff.drifted)
     const renamedFrom = new Map(diff.renamed.map((pair) => [pair.to, pair.from]))
@@ -643,7 +657,12 @@ export class ToolCatalog {
           ? 'renamed'
           : driftedSet.has(name)
             ? 'drifted'
-            : 'ok'
+            : entry.source === 'registered' && doc.recordedAt !== 0
+              // The registry's own list is a MAY-offer set: this preset never
+              // sent it, so it is not drift and recording must not be the only
+              // way to clear it.
+              ? 'unseen'
+              : 'ok'
       rows.push({
         name,
         wire: shape.wire,
@@ -659,9 +678,12 @@ export class ToolCatalog {
         source: entry.source,
       })
     }
-    // Baseline names the host no longer carries: the operator needs to see them
-    // to drop an override that would otherwise map a tool nobody sends.
+    // Baseline names nothing on this host lists any more: the operator needs to
+    // see them to drop an override that would otherwise map a tool nobody sends.
     for (const name of diff.removed) {
+      // A name the registry still lists was emitted above: it is `unseen`
+      // (present on this host, not on the wire), not a removal.
+      if (current[name] !== undefined) continue
       const shape = this.resolve(name)
       const builtin = resolveToolShape(name)
       rows.push({
@@ -678,7 +700,10 @@ export class ToolCatalog {
         source: doc.seen[name]?.source ?? 'registered',
       })
     }
-    const pending = rows.filter((row) => row.state !== 'ok' && !(row.state === 'gone' && renamedFromSet.has(row.name))).length
+    const pending = rows.filter((row) =>
+      (row.state === 'added' || row.state === 'drifted' || row.state === 'renamed' || row.state === 'gone')
+      && !(row.state === 'gone' && renamedFromSet.has(row.name)),
+    ).length
     return {
       dshVersion: doc.dshVersion,
       recordedAt: doc.recordedAt,

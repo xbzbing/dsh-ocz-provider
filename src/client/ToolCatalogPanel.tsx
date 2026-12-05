@@ -27,6 +27,7 @@ function stateLabel(state: ToolCatalogRowView['state'], t: IpPoolCardLocale): st
   if (state === 'drifted') return t('toolsStateDrifted')
   if (state === 'renamed') return t('toolsStateRenamed')
   if (state === 'gone') return t('toolsStateGone')
+  if (state === 'unseen') return t('toolsStateUnseen')
   return t('toolsStateOk')
 }
 

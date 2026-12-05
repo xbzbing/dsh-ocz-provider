@@ -81,6 +81,20 @@ export function ExitStatsEntry({ wide, t }: ExitStatsEntryProps) {
   /** Which pane the modal shows: the exit table, the traffic breakdown, or the tool catalogue. */
   const [tab, setTab] = useState<'exits' | 'usage' | 'tools'>('exits')
   /**
+   * The last action's outcome, shown as a toast DOCKED at the modal's
+   * bottom-right corner and dismissed on its own clock. `seq` restarts the
+   * show cycle when the same text fires twice in a row.
+   */
+  const [note, setNote] = useState<{ text: string; warn: boolean; seq: number } | null>(null)
+  const noteSeq = useRef(0)
+
+  /** Show one outcome toast; every success/failure line funnels through here. */
+  const showNote = useCallback((text: string, warn: boolean): void => {
+    noteSeq.current += 1
+    setNote({ text, warn, seq: noteSeq.current })
+  }, [])
+
+  /**
    * The 工具名录 pane's data: loaded when the tab is first opened and again
    * after every write, never polled — it only moves when dsh or the operator
    * moves it. The message is the host's own when one came back, so a refused
@@ -109,6 +123,9 @@ export function ExitStatsEntry({ wide, t }: ExitStatsEntryProps) {
       setToolCatalog(reply.value)
       setToolError('')
       setRecordAsk(false)
+      // A recording can legitimately change nothing on screen (the set already
+      // matched), so the outcome needs its own confirmation.
+      if (body.action === 'record') showNote(t('toolsRecordDone', { count: String(reply.value.baselineCount) }), false)
       return
     }
     // A narrowed set is a question, not a failure: refresh the counts the
@@ -125,7 +142,7 @@ export function ExitStatsEntry({ wide, t }: ExitStatsEntryProps) {
       return
     }
     setToolError(reply.message)
-  }, [readTools, t])
+  }, [readTools, showNote, t])
   useEffect(() => {
     if (!open || tab !== 'tools') return
     const controller = new AbortController()
@@ -139,20 +156,6 @@ export function ExitStatsEntry({ wide, t }: ExitStatsEntryProps) {
   }, [tab])
   /** The row action in flight (its key), so every button disables together. */
   const [busy, setBusy] = useState('')
-  /**
-   * The last action's outcome, shown as a toast DOCKED at the modal's
-   * bottom-right corner and dismissed on its own clock. `seq` restarts the
-   * show cycle when the same text fires twice in a row.
-   */
-  const [note, setNote] = useState<{ text: string; warn: boolean; seq: number } | null>(null)
-  const noteSeq = useRef(0)
-
-  /** Show one outcome toast; every success/failure line funnels through here. */
-  const showNote = useCallback((text: string, warn: boolean): void => {
-    noteSeq.current += 1
-    setNote({ text, warn, seq: noteSeq.current })
-  }, [])
-
   useEffect(() => {
     if (note === null) return
     const timer = window.setTimeout(() => setNote(null), TOAST_HOLD_MS + TOAST_FADE_MS)

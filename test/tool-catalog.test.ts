@@ -231,6 +231,51 @@ test('a baseline needs an observation; registry rows are not evidence', () => {
   }
 })
 
+test('a registry-only tool is never drift, so recording clears the count', () => {
+  const dir = tempDir()
+  try {
+    const catalog = new ToolCatalog({ dir, now: () => 6_000 })
+    catalog.observe([tool('read', 'read a file'), tool('write', 'write a file')])
+    assert.equal(catalog.recordBaseline().ok, true)
+    // The host can ALSO offer these; this preset never sends them, and the
+    // baseline only holds observed names, so they cannot be "added" against it.
+    catalog.observeRegistered([tool('msa_decide', 'decide'), tool('team_task_list', 'list tasks')])
+    const view = catalog.view()
+    assert.equal(view.rows.find((row) => row.name === 'msa_decide')?.state, 'unseen')
+    assert.equal(view.pending, 0, 'the recorded set matches, so nothing differs')
+    // Recording is a no-op in that state and still reports the same numbers.
+    const recorded = catalog.recordBaseline()
+    assert.equal(recorded.ok, true)
+    if (recorded.ok) {
+      assert.equal(recorded.view.pending, 0)
+      assert.equal(recorded.view.baselineCount, 2)
+    }
+    catalog.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a baseline name the registry still lists reads as gone, not twice', () => {
+  const dir = tempDir()
+  try {
+    const catalog = new ToolCatalog({ dir, now: () => 7_000 })
+    catalog.observe([tool('read', 'read a file'), tool('write', 'write a file')])
+    assert.equal(catalog.recordBaseline().ok, true)
+    // The next request carries one tool and the host drops the other: nothing
+    // on this machine can offer it any more, so the baseline records a loss.
+    catalog.observe([tool('read', 'read a file')])
+    const view = catalog.view()
+    const rows = view.rows.filter((row) => row.name === 'write')
+    assert.equal(rows.length, 1, 'no duplicate row for a baseline name')
+    assert.equal(rows[0]?.state, 'gone')
+    assert.equal(view.pending, 1)
+    catalog.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('a registry row without text is not a rewrite', () => {
   const dir = tempDir()
   try {
@@ -242,8 +287,10 @@ test('a registry row without text is not a rewrite', () => {
     catalog.observe([tool('run_code', 'run a program')])
     catalog.observeRegistered([tool('read', ''), tool('write', '')])
     const view = catalog.view()
-    assert.equal(view.rows.find((row) => row.name === 'read')?.state, 'ok')
-    assert.equal(view.rows.find((row) => row.name === 'write')?.state, 'ok')
+    // The registry can name them but not describe them, and it carries tools
+    // this preset never sends: not on the wire is `unseen`, never drift.
+    assert.equal(view.rows.find((row) => row.name === 'read')?.state, 'unseen')
+    assert.equal(view.rows.find((row) => row.name === 'write')?.state, 'unseen')
     assert.equal(view.rows.find((row) => row.name === 'run_code')?.state, 'added')
     catalog.dispose()
   } finally {
@@ -361,8 +408,10 @@ test('the registry view is an early warning, never a replacement for an observat
     const read = view.rows.find((row) => row.name === 'read')
     // The observed entry keeps its own wording: only a real request is evidence.
     assert.equal(read?.source, 'observed')
-    // The registry-only tool still shows, flagged as new against the baseline.
-    assert.equal(view.rows.find((row) => row.name === 'apply_patch')?.state, 'added')
+    // The registry-only tool still shows, but as a may-offer row: counting it
+    // as a change left a "N differ" that recording could never clear.
+    assert.equal(view.rows.find((row) => row.name === 'apply_patch')?.state, 'unseen')
+    assert.equal(view.pending, 0)
     catalog.dispose()
   } finally {
     rmSync(dir, { recursive: true, force: true })
