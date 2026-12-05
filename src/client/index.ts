@@ -38,6 +38,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { ExitStatsEntry } from './ExitStatsEntry.tsx'
 import { IpPoolCard, bundleConfigCard } from './IpPoolCard.tsx'
 import type { IpPoolCardOwnProps } from './IpPoolCard.tsx'
+import { ProviderIcon } from './ProviderIcon.ts'
 import type { IpPoolKey } from './locales.ts'
 import { en, zh } from './locales.ts'
 
@@ -65,20 +66,6 @@ const ORDER = 20
 
 /** Position after agent presets and before the IM settings pages. */
 const SETTINGS_ORDER = 22
-
-/** The source-to-exits mark inherits the settings navigation's text colour. */
-function SettingsIcon({ size, active }: { size: number; active: boolean }) {
-  return createElement('svg', {
-    width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
-    stroke: 'currentColor', strokeWidth: active ? 2 : 1.6,
-    strokeLinecap: 'round', strokeLinejoin: 'round',
-    'aria-hidden': true, focusable: false,
-  },
-  createElement('path', { d: 'M6 12C11 12 11 5 16 5M6 12H16M6 12C11 12 11 19 16 19' }),
-  ...[[4, 12], [18, 5], [18, 12], [18, 19]].map(([cx, cy], index) =>
-    createElement('circle', { key: index, cx, cy, r: 2 })),
-  )
-}
 
 /**
  * Required services (cordis fiber inject).
@@ -121,7 +108,7 @@ export function apply(ctx: ClientContext): void {
         const icon = slots.inject('settings.section.icon', () => slots.register({
           name: 'settings.section.icon',
           id: SETTINGS_NAMESPACE,
-        }, SettingsIcon))
+        }, ProviderIcon))
         // 0.2 embeds the configuration on the bundle's own detail page: one
         // click on the bundle card lands on the form. The keyed entry rides
         // the bundle's package name, and — unlike the row/item slots — its

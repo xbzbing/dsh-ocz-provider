@@ -11,6 +11,8 @@ The screen prioritizes the pool's live state and its draft master switch, then
 separates Exit & routing, Usage and Advanced settings with host-style underline
 navigation. Neutral surfaces, restrained borders, a compact provider mark and the
 host brand accent establish hierarchy without gradients or decorative metrics.
+Navigation and the page header reuse one source-to-exits icon, scaled for each
+position rather than using a separate letter mark.
 The default route view shows sources; scheduling and probes remain collapsible.
 Usage and advanced editors stay mounted across navigation to preserve drafts.
 

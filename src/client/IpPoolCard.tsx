@@ -39,6 +39,7 @@ import { SourcesGroup } from './groups/SourcesGroup.tsx'
 import { UsageGroup } from './groups/UsageGroup.tsx'
 import { ModelContextEditor } from './ModelContextEditor.tsx'
 import { OverviewBar } from './OverviewBar.tsx'
+import { ProviderIcon } from './ProviderIcon.ts'
 import { RequestHeadersEditor } from './RequestHeadersEditor.tsx'
 import { SettingsTabs } from './SettingsTabs.tsx'
 import { tabForGroup, type SettingsTab } from './settings-navigation.ts'
@@ -411,7 +412,7 @@ function CardBody(props: { settings: ConfigPageForm | undefined; t: IpPoolCardLo
   return (
     <div className={styles.workspace}>
     <header className={styles.pageHeader}>
-      <span className={styles.providerMark} aria-hidden="true">Z</span>
+      <span className={styles.providerMark} aria-hidden="true" data-testid="provider-mark"><ProviderIcon size={24} /></span>
       <div className={styles.pageHeading}>
         <h2>{t('settingsTitle')}</h2>
         <p>{t('settingsSubtitle')}</p>

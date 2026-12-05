@@ -66,7 +66,7 @@ for (const path of ['./ExitTable.tsx', './fields/LocalFamilyPicker.tsx', './grou
   imports.set(path, components)
 }
 const cardUrl = new URL('../src/client/IpPoolCard.tsx', import.meta.url)
-for (const path of ['./form-model.ts', './settings-navigation.ts', './settings-writes.ts', '../model-context.ts', '../request-headers.ts']) {
+for (const path of ['./form-model.ts', './settings-navigation.ts', './settings-writes.ts', './ProviderIcon.ts', '../model-context.ts', '../request-headers.ts']) {
   imports.set(path, new URL(path, cardUrl).href)
 }
 function compile(source: string): string {
@@ -150,6 +150,11 @@ function harness(t: TestContext) {
     remount() { dispose(); owner.slots = []; owner.disposed = false; render() },
   }
 }
+
+test('the page header uses the shared provider icon rather than a letter mark', t => {
+  const card = harness(t)
+  assert.equal(card.component<{ size: number }>('ProviderIcon').props.size, 24)
+})
 
 test('pristine context follows external saves and an unrelated save never writes it back', async t => {
   const card = harness(t)

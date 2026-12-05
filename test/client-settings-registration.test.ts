@@ -3,11 +3,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { isValidElement } from 'react'
 import { ModuleKind, ScriptTarget, transpileModule } from 'typescript'
+import { ProviderIcon } from '../src/client/ProviderIcon.ts'
 
 /** Execute the real registration source without loading browser-only card dependencies. */
 const moduleUrl = (source: string): string => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
 const imports = new Map([
   ['react', import.meta.resolve('react')],
+  ['./ProviderIcon.ts', import.meta.resolve('../src/client/ProviderIcon.ts')],
   ['./ExitStatsEntry.tsx', moduleUrl('export function ExitStatsEntry() {}')],
   ['./IpPoolCard.tsx', moduleUrl([
     'export function IpPoolCard() {}',
@@ -145,8 +147,9 @@ test('the settings icon matches the section id and honours navigation presentati
   const [icon] = host.entries('settings.section.icon')
   assert.ok(icon)
   assert.equal(icon.options.id, 'oc2dsh')
+  assert.equal(icon.component, ProviderIcon, 'navigation reuses the provider mark component')
   for (const active of [false, true]) {
-    const element = icon.component({ size: 19, active })
+    const element: unknown = icon.component({ size: 19, active })
     assert.ok(isValidElement<Record<string, unknown>>(element))
     assert.equal(element.type, 'svg')
     assert.equal(element.props.width, 19)

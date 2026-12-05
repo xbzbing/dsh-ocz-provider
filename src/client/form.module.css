@@ -25,7 +25,6 @@
   border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-brand-primary);
-  font: 600 24px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .pageHeading {
