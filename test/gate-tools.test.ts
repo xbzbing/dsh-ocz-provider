@@ -40,7 +40,7 @@ const HOST_TOOLS = [
   { name: 'webfetch', parameters: { url: { type: 'string', required: true } } },
 ]
 
-test('the genuine gate tools are the 2.1.4 pair the gate names', () => {
+test('the genuine gate tools are the 2.7 pair the gate names', () => {
   assert.deepEqual([...FREE_LANE_GATE_TOOL_NAMES], ['shell', 'read'])
   // the wire name is an alias of the host tool it stands in for
   assert.deepEqual(GATE_TOOL_HOST_NAMES, { shell: 'bash', read: 'read' })
@@ -51,7 +51,7 @@ test('the genuine gate tools are the 2.1.4 pair the gate names', () => {
     // The gate matches a SUBSTRING of the description, so shipping a short
     // paraphrase fails (truncating bash's to 120 chars -> 403).
     assert.ok(tool.function.description.length > 250, `${name} ships the genuine description`)
-    // The 2.1.4 schemas carry no `$schema`; they declare
+    // The 2.7 schemas carry no `$schema`; they declare
     // `additionalProperties: false` and the client stamps `strict: false`.
     assert.equal(tool.function.strict, false)
     const parameters = tool.function.parameters as {
@@ -71,9 +71,10 @@ test('the genuine gate tools are the 2.1.4 pair the gate names', () => {
   }
   assert.deepEqual((GENUINE_GATE_TOOLS.shell.function.parameters as { required: string[] }).required, ['command'])
   assert.deepEqual((GENUINE_GATE_TOOLS.read.function.parameters as { required: string[] }).required, ['path'])
-  // the 2.1.4 read renamed filePath -> path and gained background on shell
+  // the 2.7 read spells the path `path`; shell gained `persistent` in 2.7
   assert.ok(Object.hasOwn((GENUINE_GATE_TOOLS.read.function.parameters as { properties: object }).properties, 'path'))
   assert.ok(Object.hasOwn((GENUINE_GATE_TOOLS.shell.function.parameters as { properties: object }).properties, 'background'))
+  assert.ok(Object.hasOwn((GENUINE_GATE_TOOLS.shell.function.parameters as { properties: object }).properties, 'persistent'))
 })
 
 test('freeLaneGateTool hands out detached copies', () => {
@@ -117,7 +118,7 @@ test('gateToolArgumentBridge maps the wire names onto the host declarations', ()
   // the bridge is keyed by HOST names (the alias is applied first)
   assert.deepEqual([...bridge!.names].sort(), ['bash', 'read'])
 
-  // read: the 2.1.4 wire's `path` is the host's `file_path`
+  // read: the wire's `path` is the host's `file_path`
   assert.deepEqual(bridge!.rewrite('read', { path: '/tmp/a.txt', offset: 2, limit: 5 }), {
     file_path: '/tmp/a.txt',
     offset: 2,

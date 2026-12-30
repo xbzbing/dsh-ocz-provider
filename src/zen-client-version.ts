@@ -21,10 +21,10 @@ export const DEFAULT_ZEN_CLIENT = 'cli'
 
 /**
  * The version shipped in this build — the client release whose fingerprint was
- * last measured (2026-12-05: Desktop 2.4.5). A settings save overrides it, so
+ * last measured (2026-12-30: Desktop 2.7.0). A settings save overrides it, so
  * following a client upgrade is a card edit, not a rebuild.
  */
-export const DEFAULT_ZEN_CLIENT_VERSION = '2.4.5'
+export const DEFAULT_ZEN_CLIENT_VERSION = '2.7.0'
 
 /** `2.4.5`, optionally with a pre-release or build tail (`3.0.0-beta.1`). */
 const VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/

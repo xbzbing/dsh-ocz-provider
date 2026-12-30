@@ -1,6 +1,6 @@
 # 免费车道的指纹门禁：实测记录
 
-最后一次更新：2026-12-05。这是 `AGENTS.md`「The free-lane gate」一节的证据档：
+最后一次更新：2026-12-30。这是 `AGENTS.md`「The free-lane gate」一节的证据档：
 改线路代码之前先在这里找到对应的一手测量，不要凭推断改。`src/adapter/messages.ts`
 （`ensureFreeLaneShape`）、`src/adapter/ids.ts`、`src/adapter/gate-tools.ts` 只承载
 「请求必须满足什么」；这里回答「为什么是这样」。
@@ -171,8 +171,12 @@ Headlines:
   `oar_agent` on the same reasoning — same family, a spelling no client build
   sends — though that one is preventive: it is not yet measured as refused.
   The same table moves every host name with an honest counterpart onto the
-  client's own vocabulary (`web_fetch` -> `webfetch`, `workflow` -> `execute`),
-  because a name the client never sends is one more thing a refusal can key on.
+  client's own vocabulary (`web_fetch` -> `webfetch`), because a name the
+  client never sends is one more thing a refusal can key on. `run_code` is the
+  measured case as of 2026-12-30: the name itself is refused, so it rides as
+  the client's code-mode entry `execute` (see the 2.7 section at the bottom;
+  `workflow`, whose old `execute` mapping it replaces, no longer exists in
+  DSH 0.4.1).
   Where no client counterpart exists the shipped default is this plugin's own
   convention (`DEFAULT_WIRE_SPELLINGS`: `web_search` -> `websearch`,
   `ask_user_question` -> `ask_question`, `cordis_inspect` -> `engine_inspect`,
@@ -397,3 +401,44 @@ Desktop 自更新到 2.4.5（App 内 `Contents/Resources/opencode-cli`，UA
   自定义请求头与 `userAgent` 两处覆盖：跟随客户端升级从此是面板上改一个版本号，
   channel `latest` 与 `cli` 仍钉死在代码里。工具文案保持 2.1.4 不动，等门禁真的
   拒绝再按 429 定位。
+
+## 2026-12-30：DSH 0.4.1 升级后 `run_code` 被按名拒绝，换到 2.7 指纹
+
+宿主升到 DSH 0.4.1-alpha.1 后，PTC 形态的会话只带一个工具 `run_code`；这样的
+请求在本机出口上回答 `429 FreeUsageLimitError`（带 `retry-after`，被中继注解成
+「本机出口 IPv4」/「IPv6 优先」），同一台机器同一分钟里官方 OpenCode 2.6 / 2.7
+是 200。**这不是出口额度，也不是 IP 被限**——把同一份 body 换到池里的 socks5
+出口（30034）一样 429，而只带 `shell`+`read` 闸门对的请求在本机出口就是 200。
+
+- 用 `docs/local/tool-bisect.mts` 对 DSH 0.4.1 `docs/tool-catalog.md` 的 85 个
+  工具做二分：84 个（去掉 `run_code`）→ 200；85 个全上 → 429；`run_code` 单独
+  → 429。**只有这一个名字被拒**。
+- 归因到名字，不是文案：`run_code` 换成空描述或短描述仍 429；把同一个（DSH 的）
+  描述和参数挂到 `execute` 名下 → 200。`run_code` 换 `execute` 是官方 2.7
+  code-mode 入口的名字（2.7 的 client 工具集是 `edit/glob/grep/question/read/
+  shell/skill/subagent/websearch/write/execute`，2.7 起 `webfetch` 已删除）。
+- 修复：`WIRE_TOOL_RENAMES.run_code = 'execute'`（实测拒绝表），回程
+  `TOOL_NAME_ALIASES.execute = 'run_code'`；DSH 0.4.1 已没有 `workflow` 工具，
+  原来的 `workflow -> execute` 映射随之删除（否则一个 wire 名会被两个宿主名
+  认领，反向表只能记一个）。
+- 2.7 指纹更新（loopback 抓包 `docs/local/capture-270/probe-uaprobe.cjs`，用自定义
+  provider 绕开 `Model unavailable`）：UA `opencode/latest/2.7.0/cli`；请求头仍是
+  那 16 个、顺序与 2.1.4 抓包逐字相同（源码里 headers 对象的字面量顺序变了，
+  但实际 HTTP 线上顺序没变）；`ses_*` 仍是 12 hex + 14 Base62；body 键序不变。
+  变的是工具文本与参数：
+  - `shell` 描述 532 → 629：新增 `Commands still running after their timeout
+    move to the background.`、`Before your final message, stop any background
+    process you started that nobody needs after you finish.` 和
+    `The current session ID is available in the OPENCODE_SESSION_ID environment
+    variable.`；`timeout` 描述改成 120000 前景等待 / 600000 上限的版本；新增
+    `persistent` 布尔参数。
+  - `read` 描述 489 → 436：删掉 `Images and PDFs are presented directly to the
+    model.`；`offset` 去掉 `minimum: 0`；`limit` 改成 `exclusiveMinimum: 0`。
+  - `edit` 描述 950 → 1046：末尾新增 `Concurrent edits to the same file are
+    serialized, so non-overlapping edits can run in parallel.`
+  - `skill` 不变；`subagent` 1275 → 1142、`execute` 972 → 1106（本插件不引用）。
+- 实测（本机出口，`tool-variant.mts` / `tool-bisect.mts`）：改后 85 个工具
+  （`run_code` 已按表改名 `execute`、2.7 闸门文本、2.7 edit 文本、2.7 UA）→ 200；
+  只带闸门对 → 200；只带 `run_code` → 200（经 shaper 改名后）。
+- 2.1.4 的 `shell`/`read` 文本在 2.7 UA 下仍被接受；本次更新文本是跟指纹，
+  不是过闸的必要条件。

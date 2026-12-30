@@ -15,8 +15,12 @@ import { clientTempDirectory, hostProject } from './project.ts'
  *       Workspace root folder: /Users/…/dsh-ocz-provider
  *       Is directory a git repo: yes
  *       Platform: darwin
- *       Prefer /private/var/…/T/opencode over generic system temporary directories …
  *     </env>
+ *
+ *     Prefer /private/var/…/T/opencode over generic system temporary directories …
+ *
+ * Since 2.7 the Prefer line sits AFTER the closing tag (2.1.4 had it indented
+ * inside the block); the gate reads the block only, so either layout passes.
  *
  * The gate checks PRESENCE, not fidelity (probe matrix under
  * `docs/local/capture-214/`): an empty block, the same lines without the
@@ -83,13 +87,15 @@ export function renderEnvBlock(facts: EnvFacts = hostEnvFacts()): string {
   if (facts.platform !== undefined && facts.platform !== '') {
     lines.push(`  Platform: ${facts.platform}`)
   }
-  if (facts.preferTempDir !== undefined) {
-    lines.push(
-      `  Prefer ${facts.preferTempDir} over generic system temporary directories such as /tmp; it is pre-created and approved for external access.`,
-    )
-  }
   lines.push(ENV_CLOSE)
   return lines.join('\n')
+}
+
+/** The client's temp-directory instruction, rendered after the block since 2.7. */
+function renderPreferLine(facts: EnvFacts): string {
+  return facts.preferTempDir === undefined
+    ? ''
+    : `Prefer ${facts.preferTempDir} over generic system temporary directories such as /tmp; it is pre-created and approved for external access.`
 }
 
 /**
@@ -98,7 +104,8 @@ export function renderEnvBlock(facts: EnvFacts = hostEnvFacts()): string {
  * to a system prompt.
  */
 export function renderEnvSection(facts: EnvFacts = hostEnvFacts()): string {
-  const env = `${ENV_LEAD}\n${renderEnvBlock(facts)}`
+  const prefer = renderPreferLine(facts)
+  const env = `${ENV_LEAD}\n${renderEnvBlock(facts)}${prefer === '' ? '' : `\n\n${prefer}`}`
   return facts.date !== undefined && facts.date !== '' ? `Today's date: ${facts.date}\n\n${env}` : env
 }
 

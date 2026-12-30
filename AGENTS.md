@@ -138,7 +138,7 @@ OpenCode build and answers EVERY refusal with `429 FreeUsageLimitError`, so the
 status code never says which rule broke. The gate is fingerprint coherence, not
 an allow-list, and it moves — assume it can move again.
 
-- payload: streaming, a non-empty `tools` array carrying the genuine 2.1.4
+- payload: streaming, a non-empty `tools` array carrying the genuine 2.7
   `shell` + `read` pair (`src/adapter/gate-tools.ts`), and a non-empty `<env>`
   block in the system prompt (`src/adapter/env-block.ts`). `tool_choice: 'none'`
   is refused.

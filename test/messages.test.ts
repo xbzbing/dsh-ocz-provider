@@ -855,7 +855,7 @@ test('the sound-alike tools move onto their shipped spellings', () => {
   const body = {
     model: 'm',
     messages: [{ role: 'system', content: withEnvBlock('be brief') }],
-    tools: ['ask_user_question', 'cordis_inspect', 'web_fetch', 'workflow', 'grep'].map((name) => ({
+    tools: ['ask_user_question', 'cordis_inspect', 'web_fetch', 'run_code', 'grep'].map((name) => ({
       type: 'function',
       function: { name, description: 'd', parameters: { type: 'object' } },
     })),
@@ -869,6 +869,19 @@ test('the sound-alike tools move onto their shipped spellings', () => {
   // The reply path still lands on the host's own name for each of them.
   assert.equal(TOOL_NAME_ALIASES.ask_question, 'ask_user_question')
   assert.equal(TOOL_NAME_ALIASES.engine_inspect, 'cordis_inspect')
+  assert.equal(TOOL_NAME_ALIASES.execute, 'run_code')
+})
+
+test('the host run_code is refused by name and rides as the client execute', () => {
+  // Measured 2026-12-30: the exact name 429s whatever it is described with,
+  // while the official code-mode spelling answers 200 with the host's text.
+  assert.equal(WIRE_TOOL_RENAMES.run_code, 'execute')
+  assert.equal(TOOL_NAME_ALIASES.execute, 'run_code')
+  // No second host may claim the same wire spelling: the reverse map is one
+  // name per entry, so a collision would alias one host's call to another.
+  const wireCounts = new Map<string, number>()
+  for (const wire of Object.values(WIRE_TOOL_RENAMES)) wireCounts.set(wire, (wireCounts.get(wire) ?? 0) + 1)
+  for (const [wire, count] of wireCounts) assert.equal(count, 1, `${wire} is claimed by ${count} hosts`)
 })
 
 test('the shipped defaults move web_search and the task-timeline family', () => {

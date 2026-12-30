@@ -33,7 +33,6 @@ test('renderEnvBlock reproduces the official block layout', () => {
       '  Workspace root folder: /tmp/root',
       '  Is directory a git repo: yes',
       '  Platform: darwin',
-      '  Prefer /private/tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.',
       '</env>',
     ].join('\n'),
   )
@@ -43,10 +42,13 @@ test('renderEnvBlock reproduces the official block layout', () => {
 test('renderEnvSection is the client\'s date + environment instruction pair', () => {
   assert.equal(
     renderEnvSection(FACTS),
-    `Today's date: Thu Oct 29 2026\n\nHere is some useful information about the environment you are running in:\n${renderEnvBlock(FACTS)}`,
+    `Today's date: Thu Oct 29 2026\n\nHere is some useful information about the environment you are running in:\n${renderEnvBlock(FACTS)}\n\nPrefer /private/tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.`,
   )
   const undated = renderEnvSection({ ...FACTS, date: undefined })
-  assert.equal(undated, `Here is some useful information about the environment you are running in:\n${renderEnvBlock(FACTS)}`)
+  assert.equal(
+    undated,
+    `Here is some useful information about the environment you are running in:\n${renderEnvBlock(FACTS)}\n\nPrefer /private/tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.`,
+  )
 })
 
 test('renderEnvBlock omits the optional lines it has no value for', () => {

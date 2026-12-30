@@ -1,13 +1,13 @@
 /**
- * The anonymous free lane's gate tools — the GENUINE OpenCode 2.1.4
+ * The anonymous free lane's gate tools — the GENUINE OpenCode 2.7.0
  * definitions, byte-exact from the official client (captured by pointing the
  * installed `opencode-cli` at a loopback capture server,
- * `docs/local/capture-214/probe.cjs`; a `permission: 'deny'` probe config
- * yields NO `tools` key at all, so the definitions come from an
- * open-permissions run). Of the client's 12 advertised tools (`edit`, `glob`,
- * `grep`, `question`, `read`, `shell`, `skill`, `subagent`, `webfetch`,
- * `websearch`, `write`, `execute`), `shell` and `read` are the two the gate
- * names; the rest are ordinary extra tools the gate ignores.
+ * `docs/local/capture-270/probe-uaprobe.cjs`; a `permission: 'deny'` probe
+ * config yields NO `tools` key at all, so the definitions come from an
+ * open-permissions run). Of the client's 11 advertised tools (`edit`, `glob`,
+ * `grep`, `question`, `read`, `shell`, `skill`, `subagent`, `websearch`,
+ * `write`, `execute` — 2.7 dropped `webfetch`), `shell` and `read` are the two
+ * the gate names; the rest are ordinary extra tools the gate ignores.
  *
  * WHY VERBATIM: the gate validates tool CONTENT, not just names — the accepted
  * shape is both names present, each description CONTAINING the genuine text
@@ -38,8 +38,8 @@
  * leaves 127.0.0.1), take `shell` and `read` from the logged `body.tools`,
  * and replace the two entries below.
  *
- * The 2.1.4 pair ships as ONE recipe with the 2.1.4 header set (four session
- * spellings, no `x-opencode-request`, 2.1.4 UA): mixing generations inside one
+ * The 2.7 pair ships as ONE recipe with the 2.7 header set (four session
+ * spellings, no `x-opencode-request`, 2.7 UA): mixing generations inside one
  * request is how this lane breaks (adapter/ids.ts `disguiseHeaders`).
  */
 
@@ -75,7 +75,7 @@ export const GENUINE_GATE_TOOLS: Readonly<
       "type": "function",
       "function": {
         "name": "shell",
-        "description": "Execute a shell command and return its output. Commands run on macOS using zsh. Quote file paths containing spaces or special characters. Prefer dedicated tools over shell commands when possible. When output is large, the full result is saved to a file and a truncated preview is returned. Rely on automatic truncation unless filtering the output is more useful. Commands accept an optional timeout, background commands have no timeout by default. Background commands return immediately, and you will be notified when they complete.",
+        "description": "Execute a shell command and return its output. Commands run on macOS using zsh. Quote file paths containing spaces or special characters. Prefer dedicated tools over shell commands when possible. When output is large, the full result is saved to a file and a truncated preview is returned. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete. Before your final message, stop any background process you started that nobody needs after you finish. The current session ID is available in the OPENCODE_SESSION_ID environment variable.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -90,11 +90,15 @@ export const GENUINE_GATE_TOOLS: Readonly<
             "timeout": {
               "type": "integer",
               "minimum": 0,
-              "description": "Timeout in milliseconds. Set to 0 to disable the timeout. Defaults to 120000 for foreground commands. Background commands have no timeout by default."
+              "description": "Optional timeout in milliseconds. The foreground wait defaults to 120000 and is capped at 600000 (10 minutes). After that, the command moves to the background and you will be notified when it finishes. With background: true, an explicit timeout stops the command."
             },
             "background": {
               "type": "boolean",
               "description": "Run the command in the background and return immediately (useful for dev servers and long-running builds). You do not need to use '&' at the end of the command when using this parameter. You will be notified when it completes. DO NOT poll for completion."
+            },
+            "persistent": {
+              "type": "boolean",
+              "description": "Set persistent: true only when someone will use the process after you finish your task; a process started only to help you complete the task is not persistent. Returns immediately and ignores timeout."
             }
           },
           "required": [
@@ -109,7 +113,7 @@ export const GENUINE_GATE_TOOLS: Readonly<
       "type": "function",
       "function": {
         "name": "read",
-        "description": "Read the contents of a file or directory. Supports text files, images, and PDFs. Images and PDFs are presented directly to the model. Each text line is prefixed by its 1-based line number as <line>: <content>. The prefix is for reference and is not part of the file content. Directory entries are returned one per line. Use offset and limit to read large files or directories in sections. Prefer one larger read over many small slices, and use grep to find specific content in large files.",
+        "description": "Read the contents of a file or directory. Supports text files, images, and PDFs. Each text line is prefixed by its 1-based line number as <line>: <content>. The prefix is for reference and is not part of the file content. Directory entries are returned one per line. Use offset and limit to read large files or directories in sections. Prefer one larger read over many small slices, and use grep to find specific content in large files.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -119,12 +123,11 @@ export const GENUINE_GATE_TOOLS: Readonly<
             },
             "offset": {
               "type": "integer",
-              "minimum": 0,
               "description": "The line or directory entry to start reading from (1-based)"
             },
             "limit": {
               "type": "integer",
-              "minimum": 0,
+              "exclusiveMinimum": 0,
               "description": "The maximum number of lines or directory entries to read (defaults to and capped at 2000)"
             }
           },
@@ -244,7 +247,7 @@ function normalizeArgumentKey(key: string): string {
 
 /**
  * Explicit wire->host argument renames the normalization above cannot pair.
- * The 2.1.4 `read` schema renamed `filePath` to `path` (wire) while DSH's
+ * The 2.7 `read` schema spells the path `path` (wire) while DSH's
  * read still declares `file_path`: `path` and `file_path` normalize to
  * different strings, so without this table the path would be DROPPED and the
  * host's required argument left unsupplied. Candidate host keys are tried in

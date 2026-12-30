@@ -454,7 +454,11 @@ export const WIRE_TOOL_RENAMES: Record<string, string> = {
   working_directory: 'cwd',
   // the official vocabulary, where the two tools mean the same thing
   web_fetch: 'webfetch',
-  workflow: 'execute',
+  // refused by name (measured 2026-12-30: the exact name 429s on every egress,
+  // a one-tool body included, whatever the description or parameters). The
+  // official client's code-mode entry is `execute`, and that spelling answers
+  // 200 with this host's text.
+  run_code: 'execute',
   // keeps the client name out of the wire vocabulary; its description rides the
   // client's own text like every other shared name
   edit: 'file_edit',
@@ -470,7 +474,7 @@ export const WIRE_TOOL_RENAMES: Record<string, string> = {
  * tool with no client counterpart keeps its description.
  */
 export const CLIENT_TOOL_DESCRIPTIONS: Record<string, string> = {
-  edit: "Edit the contents of a file by finding and replacing exact text. When editing text from Read output, preserve the exact indentation (tabs or spaces) and omit the line-number prefix, such as `1: `. Never include the prefix in oldString or newString. Write line breaks as \\n; the file's existing CRLF or LF line endings are matched and preserved. To change line endings themselves, make oldString and newString differ only in \\r; that edit applies to the exact bytes. If there is no exact match, the edit retries while ignoring typographic quote, dash, and space variants, then trailing whitespace on each line. The edit fails if oldString is not found. By default, oldString must identify a UNIQUE location. Multiple matches FAIL unless replaceAll is true. Add more surrounding context to disambiguate, or set replaceAll to true to replace every occurrence. Use replaceAll when the change should apply to every occurrence, such as renaming a variable.",
+  edit: "Edit the contents of a file by finding and replacing exact text. When editing text from Read output, preserve the exact indentation (tabs or spaces) and omit the line-number prefix, such as `1: `. Never include the prefix in oldString or newString. Write line breaks as \\n; the file's existing CRLF or LF line endings are matched and preserved. To change line endings themselves, make oldString and newString differ only in \\r; that edit applies to the exact bytes. If there is no exact match, the edit retries while ignoring typographic quote, dash, and space variants, then trailing whitespace on each line. The edit fails if oldString is not found. By default, oldString must identify a UNIQUE location. Multiple matches FAIL unless replaceAll is true. Add more surrounding context to disambiguate, or set replaceAll to true to replace every occurrence. Use replaceAll when the change should apply to every occurrence, such as renaming a variable. Concurrent edits to the same file are serialized, so non-overlapping edits can run in parallel.",
   skill: "Load a specialized skill's instructions and resources into the current conversation when the task at hand matches its description.",
 }
 
