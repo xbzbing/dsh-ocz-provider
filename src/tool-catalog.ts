@@ -711,7 +711,7 @@ export class ToolCatalog {
           ? 'renamed'
           : driftedSet.has(name)
             ? 'drifted'
-            : entry.source === 'registered' && doc.recordedAt !== 0
+            : entry.source === 'registered'
               // The registry's own list is a MAY-offer set: this preset never
               // sent it, so it is not drift and recording must not be the only
               // way to clear it.

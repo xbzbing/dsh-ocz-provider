@@ -201,7 +201,8 @@ test('without a baseline nothing reads as added', () => {
     const view = catalog.view([tool('read', 'r'), tool('write', 'w')])
     assert.equal(view.recorded, false)
     assert.equal(view.pending, 0)
-    assert.deepEqual(view.rows.map((row) => row.state), ['ok', 'ok'])
+    // Registry-only rows read 观测中; no baseline yet, so nothing is drift.
+    assert.deepEqual(view.rows.map((row) => row.state), ['unseen', 'unseen'])
     catalog.dispose()
   } finally {
     rmSync(dir, { recursive: true, force: true })
