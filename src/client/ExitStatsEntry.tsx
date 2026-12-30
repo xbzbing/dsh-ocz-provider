@@ -473,8 +473,14 @@ export function ExitStatsEntry({ wide, t }: ExitStatsEntryProps) {
             onDismissRecord={() => setRecordAsk(false)}
             onSave={(name, wire, description) => {
               // Only the fields the operator actually filled, so an untouched
-              // description keeps the built-in text instead of being frozen.
+              // description keeps the default text instead of being frozen.
               const body: ToolCatalogAction = { action: 'save', name }
+              if (wire.trim() !== '') body.wire = wire.trim()
+              if (description.trim() !== '') body.description = description
+              void writeTools(body)
+            }}
+            onSaveDefault={(name, wire, description) => {
+              const body: ToolCatalogAction = { action: 'save', name, target: 'default' }
               if (wire.trim() !== '') body.wire = wire.trim()
               if (description.trim() !== '') body.description = description
               void writeTools(body)

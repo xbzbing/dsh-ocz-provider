@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CLIENT_TOOL_DESCRIPTIONS, DEFAULT_TOOL_DESCRIPTIONS, DEFAULT_WIRE_SPELLINGS, ensureFreeLaneShape, TOOL_NAME_ALIASES, toPiContext, WIRE_TOOL_RENAMES, type HarnessGenerateOptions, type HarnessMessage, type PiMessage } from '../src/adapter/messages.ts'
+import { CLIENT_TOOL_DESCRIPTIONS, DEFAULT_TOOL_DESCRIPTIONS, ensureFreeLaneShape, TOOL_NAME_ALIASES, toPiContext, type HarnessGenerateOptions, type HarnessMessage, type PiMessage } from '../src/adapter/messages.ts'
+import { SHIPPED_TOOL_BASELINE } from '../src/tool-baseline.ts'
 import { FREE_LANE_GATE_TOOL_NAMES, freeLaneGateTool, GENUINE_GATE_TOOLS } from '../src/adapter/gate-tools.ts'
 import { withEnvBlock } from '../src/adapter/env-block.ts'
 
@@ -652,6 +653,26 @@ test('ensureFreeLaneShape moves a tool_choice pin onto the wire spelling', () =>
   assert.deepEqual(next.tool_choice, { type: 'function', function: { name: 'fork_conversation' } })
 })
 
+test('a tool_choice pin follows only the rename the tools array kept', () => {
+  const body = {
+    model: 'm',
+    messages: [{ role: 'system', content: withEnvBlock('be brief') }],
+    tools: [
+      { type: 'function', function: { name: 'grep', description: 'd', parameters: { type: 'object' } } },
+      { type: 'function', function: { name: 'glob', description: 'd', parameters: { type: 'object' } } },
+    ],
+    tool_choice: { type: 'function', function: { name: 'grep' } },
+  }
+  // The resolver wants grep -> glob, but glob is already taken by its own tool,
+  // so the tools array keeps grep and the pin must not point at glob.
+  const resolve = (name: string): { wire?: string } | undefined => (name === 'grep' ? { wire: 'glob' } : undefined)
+  const next = ensureFreeLaneShape(body, resolve) as Record<string, unknown>
+  const names = (next.tools as Array<{ function: { name: string } }>).map((tool) => tool.function.name)
+  assert.equal(names.filter((name) => name === 'glob').length, 1)
+  assert.ok(names.includes('grep'))
+  assert.deepEqual(next.tool_choice, { type: 'function', function: { name: 'grep' } })
+})
+
 test('ensureResponsesFreeLaneShape renames a refused tool name in the flat shape', () => {
   const body = {
     input: [
@@ -769,7 +790,7 @@ test('an empty catalogue changes nothing: the wire body is byte-identical', () =
   })
   const builtinOnly = ensureFreeLaneShape(body())
   const resolve = (name: string): { wire?: string; description?: string } | undefined => {
-    const wire = WIRE_TOOL_RENAMES[name] ?? DEFAULT_WIRE_SPELLINGS[name]
+    const wire = SHIPPED_TOOL_BASELINE[name]?.wire
     const clientText = CLIENT_TOOL_DESCRIPTIONS[name] ?? DEFAULT_TOOL_DESCRIPTIONS[name]
     if (wire === undefined && clientText === undefined) return undefined
     return { ...(wire === undefined ? {} : { wire }), ...(clientText === undefined ? {} : { description: clientText }) }
@@ -781,14 +802,16 @@ test('an empty catalogue changes nothing: the wire body is byte-identical', () =
 test('TOOL_NAME_ALIASES carries the gate pair and the reverse of every rename', () => {
   assert.equal(TOOL_NAME_ALIASES.shell, 'bash')
   assert.equal(TOOL_NAME_ALIASES.fork_conversation, 'subagent_fork')
-  // Every refused name is mapped from its wire spelling, so no call can arrive
+  // Every shipped spelling is mapped back from the wire, so no call can arrive
   // at the host under a name it never offered.
-  for (const [host, wire] of Object.entries(WIRE_TOOL_RENAMES)) {
-    assert.equal(TOOL_NAME_ALIASES[wire], host)
+  for (const [host, shape] of Object.entries(SHIPPED_TOOL_BASELINE)) {
+    if (shape.wire === undefined) continue
+    assert.equal(TOOL_NAME_ALIASES[shape.wire], host)
   }
-  // The wire spelling is not itself a refused name.
-  for (const wire of Object.values(WIRE_TOOL_RENAMES)) {
-    assert.equal(WIRE_TOOL_RENAMES[wire], undefined)
+  // A wire spelling is not itself a host name in the baseline (no chains).
+  for (const shape of Object.values(SHIPPED_TOOL_BASELINE)) {
+    if (shape.wire === undefined) continue
+    assert.equal(SHIPPED_TOOL_BASELINE[shape.wire], undefined, `${shape.wire} is both a wire and a host name`)
   }
 })
 
@@ -799,31 +822,36 @@ test('TOOL_NAME_ALIASES carries the gate pair and the reverse of every rename', 
  */
 const CLIENT_TOOL_NAMES = [
   'edit', 'experimental_image_generate', 'glob', 'grep', 'question', 'read',
-  'shell', 'skill', 'subagent', 'webfetch', 'write', 'execute',
+  'shell', 'skill', 'subagent', 'webfetch', 'websearch', 'write', 'execute',
 ] as const
 
-/** Names the client never sends, spent only on host names the lane refuses. */
-const NEUTRAL_WIRE_NAMES = ['fork_conversation', 'oar_agent', 'image_read', 'cwd', 'file_edit'] as const
+/** Names the client never sends, spent on host names the lane refuses or on
+ *  a spelling the client has no counterpart for. */
+const NEUTRAL_WIRE_NAMES = [
+  'fork_conversation', 'oar_agent', 'image_read', 'cwd', 'cua_execute', 'file_edit',
+  'ask_question', 'engine_inspect', 'task_timeline_tree', 'task_timeline_tasks',
+  'task_timeline_read', 'task_timeline_reply', 'task_timeline_pull',
+] as const
 
-test('every wire spelling is one the client itself sends', () => {
-  for (const [host, wire] of Object.entries(WIRE_TOOL_RENAMES)) {
+test('every shipped wire spelling is one the client itself sends or a neutral name', () => {
+  const shipped = Object.entries(SHIPPED_TOOL_BASELINE).flatMap(([host, shape]) =>
+    shape.wire === undefined ? [] : [[host, shape.wire] as const],
+  )
+  for (const [host, wire] of shipped) {
     if ((NEUTRAL_WIRE_NAMES as readonly string[]).includes(wire)) continue
     assert.ok(
       (CLIENT_TOOL_NAMES as readonly string[]).includes(wire),
       `${host} -> ${wire} is not in the client's vocabulary`,
     )
   }
-  // The neutral set exists BECAUSE the host spelling is refused: a name that
-  // merely has no counterpart keeps its own spelling instead of spending one.
   for (const wire of NEUTRAL_WIRE_NAMES) {
     assert.ok(
-      Object.values(WIRE_TOOL_RENAMES).includes(wire),
+      shipped.some(([, value]) => value === wire),
       `${wire} is listed as neutral but nothing renames onto it`,
     )
   }
-  // A wire spelling that is also a host name would chain (A->B, B->C).
-  for (const wire of Object.values(WIRE_TOOL_RENAMES)) {
-    assert.equal(WIRE_TOOL_RENAMES[wire], undefined, `${wire} is both a wire name and a host name`)
+  for (const [, wire] of shipped) {
+    assert.equal(SHIPPED_TOOL_BASELINE[wire], undefined, `${wire} is both a wire name and a host name`)
   }
 })
 
@@ -855,7 +883,7 @@ test('the sound-alike tools move onto their shipped spellings', () => {
   const body = {
     model: 'm',
     messages: [{ role: 'system', content: withEnvBlock('be brief') }],
-    tools: ['ask_user_question', 'cordis_inspect', 'web_fetch', 'run_code', 'grep'].map((name) => ({
+    tools: ['ask_user_question', 'cordis_inspect', 'web_fetch', 'run_code', 'cua_run_code', 'grep'].map((name) => ({
       type: 'function',
       function: { name, description: 'd', parameters: { type: 'object' } },
     })),
@@ -864,24 +892,35 @@ test('the sound-alike tools move onto their shipped spellings', () => {
   const names = (next.tools as Array<{ function: { name: string } }>).map((tool) => tool.function.name)
   assert.deepEqual(
     names,
-    ['ask_question', 'engine_inspect', 'webfetch', 'execute', 'grep', ...FREE_LANE_GATE_TOOL_NAMES],
+    ['ask_question', 'engine_inspect', 'webfetch', 'execute', 'cua_execute', 'grep', ...FREE_LANE_GATE_TOOL_NAMES],
   )
   // The reply path still lands on the host's own name for each of them.
   assert.equal(TOOL_NAME_ALIASES.ask_question, 'ask_user_question')
   assert.equal(TOOL_NAME_ALIASES.engine_inspect, 'cordis_inspect')
   assert.equal(TOOL_NAME_ALIASES.execute, 'run_code')
+  assert.equal(TOOL_NAME_ALIASES.cua_execute, 'cua_run_code')
 })
 
 test('the host run_code is refused by name and rides as the client execute', () => {
   // Measured 2026-12-30: the exact name 429s whatever it is described with,
   // while the official code-mode spelling answers 200 with the host's text.
-  assert.equal(WIRE_TOOL_RENAMES.run_code, 'execute')
+  assert.equal(SHIPPED_TOOL_BASELINE.run_code?.wire, 'execute')
   assert.equal(TOOL_NAME_ALIASES.execute, 'run_code')
   // No second host may claim the same wire spelling: the reverse map is one
   // name per entry, so a collision would alias one host's call to another.
   const wireCounts = new Map<string, number>()
-  for (const wire of Object.values(WIRE_TOOL_RENAMES)) wireCounts.set(wire, (wireCounts.get(wire) ?? 0) + 1)
+  for (const shape of Object.values(SHIPPED_TOOL_BASELINE)) {
+    if (shape.wire === undefined) continue
+    wireCounts.set(shape.wire, (wireCounts.get(shape.wire) ?? 0) + 1)
+  }
   for (const [wire, count] of wireCounts) assert.equal(count, 1, `${wire} is claimed by ${count} hosts`)
+})
+
+test('the desktop-automation cua_run_code rides as cua_execute', () => {
+  // Same code-mode family as run_code; the client ships no `cua` tool, so the
+  // host name moves to a neutral spelling under its own prefix.
+  assert.equal(SHIPPED_TOOL_BASELINE.cua_run_code?.wire, 'cua_execute')
+  assert.equal(TOOL_NAME_ALIASES.cua_execute, 'cua_run_code')
 })
 
 test('the shipped defaults move web_search and the task-timeline family', () => {
@@ -912,14 +951,7 @@ test('the shipped defaults move web_search and the task-timeline family', () => 
   assert.equal(TOOL_NAME_ALIASES.task_timeline_tree, 'timeline_tree')
 })
 
-test('the shipped defaults never mask a measured rename', () => {
-  for (const [host, wire] of Object.entries(DEFAULT_WIRE_SPELLINGS)) {
-    assert.equal(WIRE_TOOL_RENAMES[host], undefined, `${host} is also a measured rename`)
-    assert.equal(Object.values(WIRE_TOOL_RENAMES).includes(host), false, `${host} is a measured wire name`)
-    assert.equal(Object.values(WIRE_TOOL_RENAMES).includes(wire), false, `${wire} is a measured wire name`)
-    assert.equal(WIRE_TOOL_RENAMES[wire], undefined, `${wire} is a measured host name`)
-    assert.equal(DEFAULT_WIRE_SPELLINGS[wire], undefined, `${wire} chains to another default`)
-  }
+test('the shipped baseline defaults keep the measured text tables disjoint', () => {
   for (const host of Object.keys(DEFAULT_TOOL_DESCRIPTIONS)) {
     assert.equal(CLIENT_TOOL_DESCRIPTIONS[host], undefined, `${host} already ships the client's text`)
   }

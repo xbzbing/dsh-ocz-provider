@@ -39,6 +39,60 @@ test('a built-in rename carries the client description under the WIRE name', () 
   assert.match(shape.description ?? '', /^Edit the contents of a file/)
 })
 
+test('the shipped baseline defaults carry the wire names the code tables used to', () => {
+  // A fresh state directory rides these without any local edit.
+  assert.equal(resolveToolShape('run_code').wire, 'execute')
+  assert.equal(resolveToolShape('run_code').wireSource, 'builtin')
+  assert.equal(resolveToolShape('cua_run_code').wire, 'cua_execute')
+  assert.equal(resolveToolShape('subagent_fork').wire, 'fork_conversation')
+  assert.equal(resolveToolShape('web_fetch').wire, 'webfetch')
+  assert.equal(resolveToolShape('edit').wire, 'file_edit')
+  assert.equal(resolveToolShape('ask_user_question').wire, 'ask_question')
+  assert.equal(resolveToolShape('web_search').wire, 'websearch')
+  assert.equal(resolveToolShape('timeline_tree').wire, 'task_timeline_tree')
+})
+
+test('a local default sits between the shipped default and the override', () => {
+  const defaults = { run_code: { wire: 'local_execute', description: 'local wording' } }
+  const local = resolveToolShape('run_code', {}, defaults)
+  assert.equal(local.wire, 'local_execute')
+  assert.equal(local.wireSource, 'default')
+  assert.equal(local.description, 'local wording')
+  assert.equal(local.descriptionSource, 'default')
+  // The override still wins.
+  const custom = resolveToolShape('run_code', { run_code: { wire: 'override_execute' } }, defaults)
+  assert.equal(custom.wire, 'override_execute')
+  assert.equal(custom.wireSource, 'custom')
+  // An empty local field falls back to the shipped default.
+  const cleared = resolveToolShape('run_code', {}, { run_code: { wire: '' } })
+  assert.equal(cleared.wire, 'execute')
+  assert.equal(cleared.wireSource, 'builtin')
+})
+
+test('saving a local default leaves the override in front, and reset clears both', async () => {
+  const dir = tempDir()
+  try {
+    const catalog = new ToolCatalog({ dir })
+    catalog.observe([tool('run_code', 'run')])
+    assert.deepEqual(catalog.saveDefault('run_code', { wire: 'local_execute' }), { ok: true })
+    assert.equal(catalog.resolve('run_code').wire, 'local_execute')
+    assert.equal(catalog.resolve('run_code').wireSource, 'default')
+    assert.deepEqual(catalog.saveOverride('run_code', { wire: 'override_execute' }), { ok: true })
+    assert.equal(catalog.resolve('run_code').wire, 'override_execute')
+    assert.equal(catalog.aliases().local_execute, 'run_code')
+    assert.equal(catalog.aliases().override_execute, 'run_code')
+    catalog.resetOverride('run_code')
+    assert.equal(catalog.resolve('run_code').wire, 'execute')
+    assert.equal(catalog.resolve('run_code').wireSource, 'builtin')
+    // The retired spellings still resolve for calls already in flight.
+    assert.equal(catalog.aliases().local_execute, 'run_code')
+    assert.equal(catalog.aliases().override_execute, 'run_code')
+    catalog.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('a tool the client never ships keeps its name and the host text', () => {
   const shape = resolveToolShape('create_goal')
   assert.equal(shape.wire, 'create_goal')
@@ -87,7 +141,7 @@ test('an override outranks the built-in table, and an empty field restores it', 
 })
 
 test('the reply alias table carries live overrides and retired spellings', () => {
-  const aliases = toolAliases({ working_directory: { wire: 'cwd2' } }, { cwd: 'working_directory', zzz_old: 'edit' })
+  const aliases = toolAliases({ working_directory: { wire: 'cwd2' } }, {}, { cwd: 'working_directory', zzz_old: 'edit' })
   assert.equal(aliases['cwd2'], 'working_directory')
   // A retired spelling still resolves: a call already on the wire must survive
   // an alias change mid-session.
@@ -425,6 +479,9 @@ test('a wire name another tool already uses is refused', () => {
     catalog.observe([tool('read', 'r'), tool('write', 'w'), tool('edit', 'e')])
     // `file_edit` is the built-in wire name of `edit`.
     assert.deepEqual(catalog.saveOverride('write', { wire: 'file_edit' }), { ok: false, reason: 'wire-taken' })
+    assert.deepEqual(catalog.saveDefault('write', { wire: 'file_edit' }), { ok: false, reason: 'wire-taken' })
+    // Another host tool's own name is its effective wire too.
+    assert.deepEqual(catalog.saveOverride('write', { wire: 'read' }), { ok: false, reason: 'wire-taken' })
     assert.deepEqual(catalog.saveOverride('write', { wire: 'bad name!' }), { ok: false, reason: 'wire-invalid' })
     assert.deepEqual(catalog.saveOverride('nope', { wire: 'x' }), { ok: false, reason: 'tool-unknown' })
     assert.deepEqual(catalog.saveOverride('write', { wire: 'write_file' }), { ok: true })
@@ -600,6 +657,16 @@ test('the /tools bridge reads, saves, resets and records through the catalogue',
     assert.equal(saved.ok, true)
     assert.equal(catalog.resolve('read').wire, 'file_read')
 
+    // `target: 'default'` writes the tool's local default, under the override.
+    const savedDefault = await handlers.tools({ action: 'save', name: 'read', wire: 'read_default', target: 'default' })
+    assert.equal(savedDefault.ok, true)
+    assert.equal(catalog.resolve('read').wire, 'file_read')
+    // Clearing only the override exposes the local default.
+    assert.deepEqual(catalog.saveOverride('read', {}), { ok: true })
+    assert.equal(catalog.resolve('read').wire, 'read_default')
+    assert.equal(catalog.resolve('read').wireSource, 'default')
+    catalog.saveOverride('read', { wire: 'file_read' })
+
     // A refused write comes back with the reason as the code, so the pane can
     // print the host's own sentence.
     const taken = await handlers.tools({ action: 'save', name: 'apply_patch', wire: 'file_edit' })
@@ -625,6 +692,24 @@ test('the /tools bridge reads, saves, resets and records through the catalogue',
 
     const bad = await handlers.tools({ action: 'nonsense' })
     assert.equal(bad.ok, false)
+    catalog.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a live wire mapping outranks a retired spelling of the same name', async () => {
+  const dir = tempDir()
+  try {
+    const catalog = new ToolCatalog({ dir })
+    catalog.observe([tool('edit', 'e'), tool('write', 'w')])
+    assert.deepEqual(catalog.saveOverride('edit', { wire: 'x1' }), { ok: true })
+    assert.deepEqual(catalog.saveOverride('edit', { wire: 'x2' }), { ok: true })
+    // `x1` is retired for edit, but edit's live wire is now x2, so write may claim x1.
+    assert.deepEqual(catalog.saveOverride('write', { wire: 'x1' }), { ok: true })
+    assert.equal(catalog.aliases().x1, 'write')
+    assert.equal(catalog.aliases().x2, 'edit')
+    await catalog.flush()
     catalog.dispose()
   } finally {
     rmSync(dir, { recursive: true, force: true })

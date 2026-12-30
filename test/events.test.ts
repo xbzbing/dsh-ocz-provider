@@ -225,7 +225,7 @@ test('a stream that ends without done/error is a bug and throws', async () => {
 
 test('a renamed wire tool arrives at the host under its own name', async () => {
   // The wire carries `fork_conversation` because the lane refuses the host's
-  // own spelling (adapter/messages.ts WIRE_TOOL_RENAMES); the chunk stream must
+  // own spelling (the tool baseline's shipped defaults); the chunk stream must
   // hand the call back as `subagent_fork`, or the host sees a tool it never
   // offered and the call dies.
   const partial = { content: [{ type: 'toolCall', id: 't1', name: 'fork_conversation' }] }

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "tools": {
+    "subagent_fork": { "wire": "fork_conversation" },
+    "subagent_oar": { "wire": "oar_agent" },
+    "read_image": { "wire": "image_read" },
+    "working_directory": { "wire": "cwd" },
+    "web_fetch": { "wire": "webfetch" },
+    "run_code": { "wire": "execute" },
+    "cua_run_code": { "wire": "cua_execute" },
+    "edit": { "wire": "file_edit" },
+    "ask_user_question": { "wire": "ask_question" },
+    "cordis_inspect": { "wire": "engine_inspect" },
+    "web_search": { "wire": "websearch" },
+    "timeline_tree": { "wire": "task_timeline_tree" },
+    "timeline_tasks": { "wire": "task_timeline_tasks" },
+    "timeline_read": { "wire": "task_timeline_read" },
+    "timeline_reply": { "wire": "task_timeline_reply" },
+    "timeline_pull": { "wire": "task_timeline_pull" }
+  }
+}

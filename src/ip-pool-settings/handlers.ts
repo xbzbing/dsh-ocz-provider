@@ -52,7 +52,7 @@ export interface BridgeHandlers {
    * override (`wire` and/or `description`; an empty field restores the built-in
    * text), `reset` one tool, or `record` today's set as the new baseline.
    */
-  tools(body: { action?: unknown; name?: unknown; wire?: unknown; description?: unknown; force?: unknown }): Promise<BridgeResult>
+  tools(body: { action?: unknown; name?: unknown; wire?: unknown; description?: unknown; force?: unknown; target?: unknown }): Promise<BridgeResult>
 }
 
 /** Live-catalog seam for the models() dropdown rows (index.ts injects the
@@ -324,7 +324,9 @@ export function makeBridgeHandlers(
         const override: ToolOverride = {}
         if (typeof body.wire === 'string') override.wire = body.wire
         if (typeof body.description === 'string') override.description = body.description
-        const saved = catalog.saveOverride(name, override)
+        const saved = body.target === 'default'
+          ? catalog.saveDefault(name, override)
+          : catalog.saveOverride(name, override)
         if (!saved.ok) {
           return {
             ok: false,

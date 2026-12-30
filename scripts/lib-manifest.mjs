@@ -19,7 +19,7 @@ import { dirname, join, posix, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** Repo-relative paths that determine the bundle (both halves' inputs). */
-const INPUTS = ['src', 'tsdown.config.ts', 'tsdown.client.config.ts', 'package.json', 'pnpm-lock.yaml']
+const INPUTS = ['src', 'defaults', 'tsdown.config.ts', 'tsdown.client.config.ts', 'package.json', 'pnpm-lock.yaml']
 const OUTPUT_DIR = 'lib'
 const MANIFEST_NAME = '.build-manifest.json'
 const MANIFEST_VERSION = 2

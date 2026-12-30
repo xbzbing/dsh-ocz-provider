@@ -101,11 +101,13 @@ export function exitAction(action: ExitAction, exitId?: string, options?: PostBr
 
 /**
  * The 工具名录 write paths. `save` sends only what the operator typed: an empty
- * field restores the built-in value, because the catalogue reads an empty
- * string as "no override" and the wire falls back to our tables.
+ * field restores the next layer (the tool's default, or the shipped baseline
+ * default), because the catalogue reads an empty string as "unset".
+ * `target: 'default'` writes the tool's local default value instead of the
+ * per-machine override.
  */
 export type ToolCatalogAction =
-  | { action: 'save'; name: string; wire?: string; description?: string }
+  | { action: 'save'; name: string; wire?: string; description?: string; target?: 'override' | 'default' }
   | { action: 'reset'; name: string }
   /** `force` accepts a narrowed set after the operator confirms it. */
   | { action: 'record'; force?: boolean }

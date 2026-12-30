@@ -271,8 +271,9 @@ export class ZenAdapter {
   /**
    * The tool catalogue (`src/tool-catalog.ts`): every shaped request reports
    * the tool set it carried, and the wire shape of each entry (name +
-   * description) is resolved through the operator's overrides on top of the
-   * built-in tables. Null = the built-in tables alone.
+   * description) is resolved through the operator's overrides and defaults on
+   * top of the shipped tool baseline. Null = the shipped baseline defaults
+   * alone.
    */
   readonly #tools: ToolShapeSource | null
 

@@ -28,11 +28,10 @@ import { dirname, join } from 'node:path'
 import {
   CLIENT_TOOL_DESCRIPTIONS,
   DEFAULT_TOOL_DESCRIPTIONS,
-  DEFAULT_WIRE_SPELLINGS,
   TOOL_NAME_ALIASES,
-  WIRE_TOOL_RENAMES,
 } from './adapter/messages.ts'
 import { stateDir } from './paths.ts'
+import { SHIPPED_TOOL_BASELINE } from './tool-baseline.ts'
 
 /** One tool entry as a request or the host registry spells it. An EMPTY
  *  description is not "no text": it marks a registry row that could only report
@@ -72,6 +71,9 @@ export interface ToolCatalogDocument {
    *  tool the host registry does not carry. */
   seen: Record<string, { chars: number; descHash: string; seenAt: number; source: ToolSource; description?: string }>
   overrides: Record<string, ToolOverride>
+  /** The operator's default values for a tool, layered over the shipped
+   *  baseline defaults and under the per-machine override. */
+  defaults: Record<string, ToolOverride>
   /** Wire spellings that no longer apply but must still resolve in a reply —
    *  an alias change mid-session would otherwise break the tool call already
    *  in flight (`TOOL_NAME_ALIASES` extension). */
@@ -93,20 +95,28 @@ export interface ToolCatalogRow {
   name: string
   /** The name that rides the wire. */
   wire: string
-  /** `custom` = the operator set it; `identity` = unchanged; `builtin` = our table. */
-  wireSource: 'custom' | 'builtin' | 'identity'
+  /** `custom` = the per-machine override, `default` = a local default,
+   *  `builtin` = the shipped baseline default, `identity` = unchanged. */
+  wireSource: 'custom' | 'default' | 'builtin' | 'identity'
   /** The description text that would ride the wire. */
   description: string
   /** `client` = the official client's own wording, `custom` = operator,
-   *  `builtin` = the text this plugin ships, `host` = dsh's. */
-  descriptionSource: 'client' | 'custom' | 'builtin' | 'host'
+   *  `default` = local default, `builtin` = the text this plugin ships,
+   *  `host` = dsh's. */
+  descriptionSource: 'client' | 'custom' | 'default' | 'builtin' | 'host'
   chars: number
   state: ToolRowState
-  /** What the built-in tables alone would send: the editor's prefill fallback
-   *  and the value that means "no override". */
+  /** The shipped baseline default wire: the editor's "no local edits" value. */
   builtinWire: string
   /** Undefined = the host's own text (nothing built in to restore). */
   builtinDescription?: string
+  /** The wire with local defaults but no per-machine override. */
+  defaultWire: string
+  /** The description with local defaults but no per-machine override. */
+  defaultDescription?: string
+  /** The host's own text, when the catalogue has it, so the editor can tell
+   *  "clear the local default" from "save the host text as the default". */
+  hostDescription?: string
   /** For `renamed`: the baseline name this one took over. */
   renamedFrom?: string
   seenAt: number
@@ -131,14 +141,14 @@ export interface ToolCatalogView {
   rows: ToolCatalogRow[]
 }
 
-/** How a name would ride the wire, merge order: operator > measured rename >
- *  shipped default spelling > as-is. */
+/** How a name would ride the wire, merge order: override > local default >
+ *  shipped baseline default > as-is. */
 export interface ResolvedToolShape {
   wire: string
-  wireSource: 'custom' | 'builtin' | 'identity'
+  wireSource: 'custom' | 'default' | 'builtin' | 'identity'
   /** Undefined means "keep the host text" (still runs rewriteToolText). */
   description?: string
-  descriptionSource: 'client' | 'custom' | 'builtin' | 'host'
+  descriptionSource: 'client' | 'custom' | 'default' | 'builtin' | 'host'
 }
 
 /** sha256 of the client name's description, truncated — a rewrite detector. */
@@ -162,11 +172,6 @@ export function toolFingerprint(names: readonly string[]): string {
 /** A tool wire name the lane and the client both accept. */
 const WIRE_NAME = /^[A-Za-z0-9_-]{1,64}$/
 
-/** The spelling this plugin ships for a host name; the measured table wins. */
-function builtinWireOf(name: string): string | undefined {
-  return WIRE_TOOL_RENAMES[name] ?? DEFAULT_WIRE_SPELLINGS[name]
-}
-
 /** Why a proposed override was refused, or undefined when it is usable. */
 export type OverrideRejection = 'tool-unknown' | 'wire-invalid' | 'wire-taken'
 
@@ -186,27 +191,48 @@ const EMPTY: ToolCatalogDocument = {
   baseline: {},
   seen: {},
   overrides: {},
+  defaults: {},
   retired: {},
+}
+
+/** A non-empty string field, or undefined (an empty field means "unset"). */
+function present(value: string | undefined): string | undefined {
+  return value === undefined || value === '' ? undefined : value
 }
 
 /**
  * Resolve one tool's wire shape from a document.
  * @param name - the host's tool name.
- * @param overrides - the operator's table.
+ * @param overrides - the per-machine override table.
+ * @param defaults - the per-machine default table (under the override).
  * @returns the wire name, where it came from, and the description to send.
  */
 export function resolveToolShape(
   name: string,
   overrides: Readonly<Record<string, ToolOverride>> = {},
+  defaults: Readonly<Record<string, ToolOverride>> = {},
 ): ResolvedToolShape {
   const custom = overrides[name]
-  const builtinWire = builtinWireOf(name)
-  const customWire = custom?.wire !== undefined && custom.wire !== '' ? custom.wire : undefined
-  const wire = customWire ?? builtinWire ?? name
-  const wireSource = customWire !== undefined ? 'custom' : builtinWire !== undefined ? 'builtin' : 'identity'
-  const customText = custom?.description !== undefined && custom.description !== '' ? custom.description : undefined
+  const local = defaults[name]
+  const shipped = SHIPPED_TOOL_BASELINE[name]
+  const customWire = present(custom?.wire)
+  const localWire = present(local?.wire)
+  const shippedWire = present(shipped?.wire)
+  const wire = customWire ?? localWire ?? shippedWire ?? name
+  const wireSource = customWire !== undefined
+    ? 'custom'
+    : localWire !== undefined
+      ? 'default'
+      : shippedWire !== undefined
+        ? 'builtin'
+        : 'identity'
+  const customText = present(custom?.description)
   if (customText !== undefined) {
     return { wire, wireSource, description: customText, descriptionSource: 'custom' }
+  }
+  const localText = present(local?.description)
+  if (localText !== undefined) {
+    return { wire, wireSource, description: localText, descriptionSource: 'default' }
   }
   // Keyed by the HOST name: the client's wording travels with the capability,
   // not with the wire spelling we happen to give it (`edit` ships as
@@ -215,29 +241,38 @@ export function resolveToolShape(
   if (clientText !== undefined) {
     return { wire, wireSource, description: clientText, descriptionSource: 'client' }
   }
-  const shippedText = DEFAULT_TOOL_DESCRIPTIONS[name]
+  const shippedText = present(shipped?.description)
   if (shippedText !== undefined) {
     return { wire, wireSource, description: shippedText, descriptionSource: 'builtin' }
+  }
+  const conventionText = DEFAULT_TOOL_DESCRIPTIONS[name]
+  if (conventionText !== undefined) {
+    return { wire, wireSource, description: conventionText, descriptionSource: 'builtin' }
   }
   return { wire, wireSource, descriptionSource: 'host' }
 }
 
 /**
- * The reply-side alias table: built-in wire names first, then every live
- * override, then every retired spelling. Later entries win, so an override
- * applied mid-session still resolves the name already on the wire.
- * @param overrides - the operator's table.
+ * The reply-side alias table: retired spellings first, then the shipped wire
+ * names, local defaults and overrides. Later entries win, so a live mapping
+ * always outranks a spelling that merely used to apply.
+ * @param overrides - the per-machine override table.
+ * @param defaults - the per-machine default table.
  * @param retired - wire spellings that stopped applying.
  */
 export function toolAliases(
   overrides: Readonly<Record<string, ToolOverride>> = {},
+  defaults: Readonly<Record<string, ToolOverride>> = {},
   retired: Readonly<Record<string, string>> = {},
 ): Record<string, string> {
-  const table: Record<string, string> = { ...TOOL_NAME_ALIASES }
+  const table: Record<string, string> = { ...retired }
+  for (const [wire, host] of Object.entries(TOOL_NAME_ALIASES)) table[wire] = host
+  for (const [host, entry] of Object.entries(defaults)) {
+    if (entry.wire !== undefined && entry.wire !== '') table[entry.wire] = host
+  }
   for (const [host, override] of Object.entries(overrides)) {
     if (override.wire !== undefined && override.wire !== '') table[override.wire] = host
   }
-  for (const [wire, host] of Object.entries(retired)) table[wire] = host
   return table
 }
 
@@ -408,9 +443,9 @@ export class ToolCatalog {
 
   #load(): ToolCatalogDocument {
     try {
-      if (!existsSync(this.path)) return { ...EMPTY, baseline: {}, seen: {}, overrides: {}, retired: {} }
+      if (!existsSync(this.path)) return { ...EMPTY, baseline: {}, seen: {}, overrides: {}, defaults: {}, retired: {} }
       const parsed: unknown = JSON.parse(readFileSync(this.path, 'utf8'))
-      if (typeof parsed !== 'object' || parsed === null) return { ...EMPTY, baseline: {}, seen: {}, overrides: {}, retired: {} }
+      if (typeof parsed !== 'object' || parsed === null) return { ...EMPTY, baseline: {}, seen: {}, overrides: {}, defaults: {}, retired: {} }
       const record = parsed as Partial<ToolCatalogDocument>
       return {
         version: 1,
@@ -420,25 +455,27 @@ export class ToolCatalog {
         baseline: isRecord(record.baseline) ? (record.baseline as Record<string, BaselineEntry>) : {},
         seen: isRecord(record.seen) ? (record.seen as ToolCatalogDocument['seen']) : {},
         overrides: isRecord(record.overrides) ? (record.overrides as Record<string, ToolOverride>) : {},
+        defaults: isRecord(record.defaults) ? (record.defaults as Record<string, ToolOverride>) : {},
         retired: isRecord(record.retired) ? (record.retired as Record<string, string>) : {},
       }
     } catch (err) {
       this.#logger?.warn(
         `oc2dsh: tool-catalog unreadable (${err instanceof Error ? err.message : String(err)}); starting empty`,
       )
-      return { ...EMPTY, baseline: {}, seen: {}, overrides: {}, retired: {} }
+      return { ...EMPTY, baseline: {}, seen: {}, overrides: {}, defaults: {}, retired: {} }
     }
   }
 
-  /** The shape one host tool rides the wire with, overrides applied. */
+  /** The shape one host tool rides the wire with, overrides and defaults applied. */
   resolve(name: string): ResolvedToolShape {
-    return resolveToolShape(name, this.document().overrides)
+    const doc = this.document()
+    return resolveToolShape(name, doc.overrides, doc.defaults)
   }
 
   /** The reply-side alias table for this process. */
   aliases(): Record<string, string> {
     const doc = this.document()
-    return toolAliases(doc.overrides, doc.retired)
+    return toolAliases(doc.overrides, doc.defaults, doc.retired)
   }
 
   /**
@@ -539,30 +576,43 @@ export class ToolCatalog {
 
   /**
    * Write one override. An empty `wire`/`description` clears that field back to
-   * the built-in value; a wire that another live tool already uses is refused,
+   * the tool's default; a wire that another live tool already uses is refused,
    * because two tools on one wire name cannot be told apart in a reply.
    */
   saveOverride(name: string, override: ToolOverride): { ok: true } | { ok: false; reason: OverrideRejection } {
+    return this.#save(name, override, 'override')
+  }
+
+  /** Write one tool's local default value (under the override, over the shipped default). */
+  saveDefault(name: string, override: ToolOverride): { ok: true } | { ok: false; reason: OverrideRejection } {
+    return this.#save(name, override, 'default')
+  }
+
+  #save(name: string, override: ToolOverride, target: 'override' | 'default'): { ok: true } | { ok: false; reason: OverrideRejection } {
     const doc = this.document()
-    if (doc.seen[name] === undefined && builtinWireOf(name) === undefined) return { ok: false, reason: 'tool-unknown' }
+    if (doc.seen[name] === undefined && SHIPPED_TOOL_BASELINE[name] === undefined) return { ok: false, reason: 'tool-unknown' }
     const wire = override.wire?.trim() ?? ''
     if (wire !== '' && !WIRE_NAME.test(wire)) return { ok: false, reason: 'wire-invalid' }
     if (wire !== '' && wire !== name) {
-      for (const [otherName, other] of Object.entries(doc.overrides)) {
-        if (otherName !== name && other.wire === wire) return { ok: false, reason: 'wire-taken' }
-      }
-      for (const [otherName, builtin] of Object.entries(WIRE_TOOL_RENAMES)) {
-        if (otherName !== name && builtin === wire && doc.overrides[otherName]?.wire === undefined) {
-          return { ok: false, reason: 'wire-taken' }
-        }
-      }
-      for (const [otherName, shipped] of Object.entries(DEFAULT_WIRE_SPELLINGS)) {
-        if (otherName !== name && shipped === wire && doc.overrides[otherName]?.wire === undefined) {
-          return { ok: false, reason: 'wire-taken' }
-        }
+      // Every other tool's EFFECTIVE wire, identity included: a wire equal to
+      // another host tool's own name would make the reply alias ambiguous.
+      const otherNames = new Set([
+        ...Object.keys(doc.seen),
+        ...Object.keys(doc.overrides),
+        ...Object.keys(doc.defaults),
+        ...Object.keys(SHIPPED_TOOL_BASELINE),
+      ])
+      for (const otherName of otherNames) {
+        if (otherName === name) continue
+        const effective = present(doc.overrides[otherName]?.wire)
+          ?? present(doc.defaults[otherName]?.wire)
+          ?? present(SHIPPED_TOOL_BASELINE[otherName]?.wire)
+          ?? otherName
+        if (effective === wire) return { ok: false, reason: 'wire-taken' }
       }
     }
-    const previous = doc.overrides[name]
+    const table = target === 'override' ? doc.overrides : doc.defaults
+    const previous = table[name]
     // The alias that was on the wire until now has to keep resolving: a rename
     // between two requests of one turn would otherwise strand the tool call.
     if (previous?.wire !== undefined && previous.wire !== '' && previous.wire !== wire) {
@@ -572,19 +622,22 @@ export class ToolCatalog {
     if (wire !== '') next.wire = wire
     const description = override.description ?? ''
     if (description !== '') next.description = description
-    if (next.wire === undefined && next.description === undefined) delete doc.overrides[name]
-    else doc.overrides[name] = next
+    if (next.wire === undefined && next.description === undefined) delete table[name]
+    else table[name] = next
     this.#dirty = true
     void this.flush()
     return { ok: true }
   }
 
-  /** Drop one tool's overrides (its built-in shape comes back). */
+  /** Drop one tool's local edits: its shipped baseline default comes back. */
   resetOverride(name: string): void {
     const doc = this.document()
     const previous = doc.overrides[name]
     if (previous?.wire !== undefined && previous.wire !== '') doc.retired[previous.wire] = name
+    const previousDefault = doc.defaults[name]
+    if (previousDefault?.wire !== undefined && previousDefault.wire !== '') doc.retired[previousDefault.wire] = name
     delete doc.overrides[name]
+    delete doc.defaults[name]
     this.#dirty = true
     void this.flush()
   }
@@ -651,6 +704,7 @@ export class ToolCatalog {
       const entry = current[name]!
       const shape = this.resolve(name)
       const builtin = resolveToolShape(name)
+      const localDefault = resolveToolShape(name, {}, doc.defaults)
       const state: ToolRowState = addedSet.has(name)
         ? 'added'
         : renamedFrom.has(name)
@@ -673,6 +727,9 @@ export class ToolCatalog {
         state,
         builtinWire: builtin.wire,
         ...(builtin.description === undefined ? {} : { builtinDescription: builtin.description }),
+        defaultWire: localDefault.wire,
+        ...(localDefault.description === undefined ? {} : { defaultDescription: localDefault.description }),
+        ...(entry.description === undefined ? {} : { hostDescription: entry.description }),
         ...(renamedFrom.has(name) ? { renamedFrom: renamedFrom.get(name)! } : {}),
         seenAt: entry.seenAt,
         source: entry.source,
@@ -686,6 +743,8 @@ export class ToolCatalog {
       if (current[name] !== undefined) continue
       const shape = this.resolve(name)
       const builtin = resolveToolShape(name)
+      const localDefault = resolveToolShape(name, {}, doc.defaults)
+      const hostDescription = doc.seen[name]?.description
       rows.push({
         name,
         wire: shape.wire,
@@ -696,6 +755,9 @@ export class ToolCatalog {
         state: 'gone',
         builtinWire: builtin.wire,
         ...(builtin.description === undefined ? {} : { builtinDescription: builtin.description }),
+        defaultWire: localDefault.wire,
+        ...(localDefault.description === undefined ? {} : { defaultDescription: localDefault.description }),
+        ...(hostDescription === undefined ? {} : { hostDescription }),
         seenAt: doc.seen[name]?.seenAt ?? 0,
         source: doc.seen[name]?.source ?? 'registered',
       })

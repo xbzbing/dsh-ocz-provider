@@ -135,17 +135,22 @@ export interface UsageView {
 export interface ToolCatalogRowView {
   name: string
   wire: string
-  wireSource: 'custom' | 'builtin' | 'identity'
+  wireSource: 'custom' | 'default' | 'builtin' | 'identity'
   /** The description text that would ride the wire (client, shipped or dsh's). */
   description: string
-  descriptionSource: 'client' | 'custom' | 'builtin' | 'host'
+  descriptionSource: 'client' | 'custom' | 'default' | 'builtin' | 'host'
   chars: number
   state: 'ok' | 'added' | 'drifted' | 'renamed' | 'gone' | 'unseen'
-  /** What the built-in tables alone send: the editor's prefill and the value
-   *  that means "no override". */
+  /** The shipped baseline default wire: the editor's "no local edits" value. */
   builtinWire: string
   /** Absent when the host's own text is all there is to restore. */
   builtinDescription?: string
+  /** The wire with local defaults but no per-machine override. */
+  defaultWire: string
+  /** The description with local defaults but no per-machine override. */
+  defaultDescription?: string
+  /** The host's own text, when the catalogue has it. */
+  hostDescription?: string
   renamedFrom?: string
   seenAt: number
   source: 'observed' | 'registered'

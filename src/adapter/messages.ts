@@ -8,6 +8,7 @@ import {
   SUPERSEDED_GATE_TOOL_NAMES,
 } from './gate-tools.ts'
 import { hasEnvBlock, renderEnvSection, withEnvBlock, type EnvFacts } from './env-block.ts'
+import { SHIPPED_TOOL_ALIASES, shippedDescriptionOf, shippedWireOf } from '../tool-baseline.ts'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -400,69 +401,11 @@ export async function toPiContext(options: HarnessGenerateOptions): Promise<PiCo
 export const GATE_TOOL_ALIASES: Record<string, string> = { shell: 'bash' }
 
 /**
- * Host tool spelling -> the spelling this lane is spoken in.
- *
- * Two reasons, one table:
- *
- *  - the lane REFUSES some names outright. A body carrying `subagent_fork` is
- *    answered `429 FreeUsageLimitError` — the same words, and the same daily
- *    `retry-after`, as a genuinely spent quota — on every exit, on this
- *    machine's own egress and on every free model. Measured 2026-10-31 on one
- *    otherwise identical body: the exact name 429s; `subagent_fork2`,
- *    `subagent_fork_x` and `SUBAGENT_FORK` 429; `subagentfork`, `fork`,
- *    `subagent_two` and `fork_task` answer 200. The refusal follows the NAME
- *    alone — schema, description, tool count and body size were each ruled out
- *    (152 synthetic tools / 35 KB and 40 real schemas / 131 KB both pass).
- *  - every other entry moves a host name onto the OFFICIAL client's vocabulary
- *    where the meaning is the same, so the wire speaks one dialect: `webfetch`
- *    and `execute` are what the captured 2.3.0 client ships, and a name it has
- *    never sent is one more thing a future refusal can key on.
- *
- * Names with no honest counterpart keep their spelling here and, where this
- * plugin ships a different one, in {@link DEFAULT_WIRE_SPELLINGS}: that table is
- * the defaults layer, this one is the refusal evidence. MCP tools already match
- * the client's own `mcp__<server>__<tool>` form (the binary carries
- * `mcp__puppeteer__*`, `mcp__github__get_*`), so they need no entry.
- *
- * One more refusal shape, and it is a PAIR rule: some names the lane keeps are
- * tolerated once and refused as soon as TWO of them ride the same body.
- * `read_image` and `working_directory` each answer 200 alone and `429
- * FreeUsageLimitError` together, holding body bytes and tool count constant, so
- * neither a name-by-name blocklist nor a size cap describes it. Both move to
- * neutral spellings; the full host tool set then passes, which is what rules
- * out a third member hiding behind them.
- *
- * A third shape is a DESCRIPTION fingerprint: the lane reads tool description
- * text, so a tool the client also ships by name must carry the client's own
- * wording ({@link CLIENT_TOOL_DESCRIPTIONS}); the host's wording on that name is
- * refused with the same quota error.
- *
- * The model's call is renamed back ({@link TOOL_NAME_ALIASES}), exactly like
- * `shell` -> `bash`: the host never learns the wire spelling.
+ * The wire spellings this lane is spoken in are the tool baseline's shipped
+ * defaults (`defaults/tool-baseline.json`, read by `src/tool-baseline.ts`), not
+ * a table here: 工具名录 layers the operator's edits over them and the evidence
+ * for each spelling lives in `docs/wire-fingerprint.md`.
  */
-export const WIRE_TOOL_RENAMES: Record<string, string> = {
-  // refused by name: a neutral spelling the lane answers 200 to
-  subagent_fork: 'fork_conversation',
-  // the same delegation family: a name the lane never sees in a client build is
-  // one more thing a refusal can key on, so 0.2.2's second delegation tool ships
-  // under a neutral spelling as well (preventive — not yet measured refused)
-  subagent_oar: 'oar_agent',
-  // refused only in pairs: neutral spellings, because the host name and its
-  // natural counterpart (`read`, a bare `cwd`) are names the lane refuses or
-  // the client already uses
-  read_image: 'image_read',
-  working_directory: 'cwd',
-  // the official vocabulary, where the two tools mean the same thing
-  web_fetch: 'webfetch',
-  // refused by name (measured 2026-12-30: the exact name 429s on every egress,
-  // a one-tool body included, whatever the description or parameters). The
-  // official client's code-mode entry is `execute`, and that spelling answers
-  // 200 with this host's text.
-  run_code: 'execute',
-  // keeps the client name out of the wire vocabulary; its description rides the
-  // client's own text like every other shared name
-  edit: 'file_edit',
-}
 
 /** The client's own description for the tools whose NAME it also ships, keyed
  *  by the HOST name so a wire rename never loses the text.
@@ -479,36 +422,9 @@ export const CLIENT_TOOL_DESCRIPTIONS: Record<string, string> = {
 }
 
 /**
- * Spellings this plugin ships by default for host tools the lane does NOT
- * refuse, keyed by the host name like everything else.
- *
- * Nothing here is a refusal finding: a name measured refused belongs in
- * {@link WIRE_TOOL_RENAMES}, which wins over this table. It exists because a
- * spelling decision kept only in 工具名录 is machine state — one fresh state
- * directory, one reinstall or one other machine and the wire silently reverts.
- *
- * `web_search` takes `websearch`, the same no-underscore dialect `web_fetch` ->
- * `webfetch` already uses; the task-timeline family takes a `task_` prefix; and
- * two host names carry a spelling this plugin ships for them
- * (`ask_user_question` -> `ask_question`, `cordis_inspect` ->
- * `engine_inspect`). An operator override still wins over every default, and the
- * old spelling keeps resolving in a reply ({@link TOOL_NAME_ALIASES}).
- */
-export const DEFAULT_WIRE_SPELLINGS: Record<string, string> = {
-  ask_user_question: 'ask_question',
-  cordis_inspect: 'engine_inspect',
-  web_search: 'websearch',
-  timeline_tree: 'task_timeline_tree',
-  timeline_tasks: 'task_timeline_tasks',
-  timeline_read: 'task_timeline_read',
-  timeline_reply: 'task_timeline_reply',
-  timeline_pull: 'task_timeline_pull',
-}
-
-/**
  * Text this plugin ships for a host tool whose own wording names ANOTHER tool by
- * a spelling {@link DEFAULT_WIRE_SPELLINGS} changes on the way out: left alone,
- * the description would tell the model to call a name that is not on the wire.
+ * a spelling the tool baseline changes on the way out: left alone, the
+ * description would tell the model to call a name that is not on the wire.
  * Each value is the host's own sentence with that one reference re-spelled.
  */
 export const DEFAULT_TOOL_DESCRIPTIONS: Record<string, string> = {
@@ -518,8 +434,7 @@ export const DEFAULT_TOOL_DESCRIPTIONS: Record<string, string> = {
 /** Wire name -> host name: what the chunk stream applies (events.ts `toolNameAlias`). */
 export const TOOL_NAME_ALIASES: Record<string, string> = {
   ...GATE_TOOL_ALIASES,
-  ...Object.fromEntries(Object.entries(WIRE_TOOL_RENAMES).map(([host, wire]) => [wire, host])),
-  ...Object.fromEntries(Object.entries(DEFAULT_WIRE_SPELLINGS).map(([host, wire]) => [wire, host])),
+  ...SHIPPED_TOOL_ALIASES,
 }
 
 /** The name of a tool entry in either lane's shape (chat nests it, responses
@@ -574,21 +489,27 @@ function rewriteToolText(text: string): string | undefined {
 }
 
 /**
- * Shape a copied tool array in place: rename refused names
- * ({@link WIRE_TOOL_RENAMES}) and rewrite this host's wording
- * ({@link WIRE_TEXT_REWRITES}), keeping each entry's shape. Returns whether
- * anything changed, so the shapers only claim a change they made.
+ * Shape a copied tool array in place: rename refused names (the tool
+ * baseline's defaults, or the catalogue resolver when one is wired) and rewrite
+ * this host's wording ({@link WIRE_TEXT_REWRITES}), keeping each entry's
+ * shape. Returns whether anything changed, so the shapers only claim a change
+ * they made.
  *
  * A target spelling already present in the array is left alone: two tools under
  * one wire name draw 400 from the lane (measured 2026-10-31), so a host that
  * offers both spellings keeps its own name rather than becoming unroutable.
  */
 /** One tool's final wire shape, supplied by the plugin's tool catalogue
- *  (`src/tool-catalog.ts`, which layers the operator's overrides over the
- *  built-in tables below). Absent = the built-in tables decide. */
+ *  (`src/tool-catalog.ts`, which layers the operator's edits over the shipped
+ *  baseline defaults). Absent = the shipped baseline defaults decide. */
 export type ToolShapeResolver = (name: string) => { wire?: string; description?: string } | undefined
 
-function shapeWireTools(tools: unknown[], flat: boolean, resolve?: ToolShapeResolver): boolean {
+function shapeWireTools(
+  tools: unknown[],
+  flat: boolean,
+  resolve?: ToolShapeResolver,
+  applied: Map<string, string> = new Map(),
+): boolean {
   const taken = new Set<string>()
   for (const entry of tools) {
     const name = toolEntryName(entry, flat)
@@ -600,15 +521,18 @@ function shapeWireTools(tools: unknown[], flat: boolean, resolve?: ToolShapeReso
     const name = toolEntryName(entry, flat)
     const override = name === undefined ? undefined : resolve?.(name)
     const wire = override?.wire
-      ?? (name === undefined ? undefined : WIRE_TOOL_RENAMES[name] ?? DEFAULT_WIRE_SPELLINGS[name])
+      ?? (name === undefined ? undefined : shippedWireOf(name))
     const rename = wire !== undefined && !taken.has(wire) ? wire : undefined
     const description = toolEntryDescription(entry, flat)
     const builtinText = name === undefined
       ? undefined
-      : (override?.description ?? CLIENT_TOOL_DESCRIPTIONS[name] ?? DEFAULT_TOOL_DESCRIPTIONS[name])
+      : (override?.description ?? CLIENT_TOOL_DESCRIPTIONS[name] ?? shippedDescriptionOf(name) ?? DEFAULT_TOOL_DESCRIPTIONS[name])
     const text = builtinText ?? (description === undefined ? undefined : rewriteToolText(description))
     if (rename === undefined && text === undefined) continue
-    if (rename !== undefined) taken.add(rename)
+    if (rename !== undefined) {
+      taken.add(rename)
+      if (name !== undefined) applied.set(name, rename)
+    }
     tools[index] = shapeToolEntry(entry, flat, rename, text)
     changed = true
   }
@@ -645,14 +569,15 @@ function shapeToolEntry(entry: unknown, flat: boolean, wire?: string, text?: str
   }
 }
 
-/** `tool_choice` can pin the refused name; keep the pin, move the spelling. */
-function renameToolChoice(choice: unknown): unknown {
+/** `tool_choice` can pin a renamed tool; keep the pin on the spelling the
+ *  tools array actually carries (a rename skipped as taken stays untouched). */
+function renameToolChoice(choice: unknown, applied: ReadonlyMap<string, string>): unknown {
   if (typeof choice !== 'object' || choice === null) return choice
   const record = choice as { name?: unknown; function?: { name?: unknown } }
   const flatName = typeof record.name === 'string' ? record.name : undefined
   const nestedName = typeof record.function?.name === 'string' ? record.function.name : undefined
   const name = flatName ?? nestedName
-  const wire = name === undefined ? undefined : WIRE_TOOL_RENAMES[name] ?? DEFAULT_WIRE_SPELLINGS[name]
+  const wire = name === undefined ? undefined : applied.get(name)
   if (name === undefined || wire === undefined) return choice
   return flatName !== undefined
     ? { ...record, name: wire }
@@ -809,7 +734,8 @@ export function ensureFreeLaneShape(payload: unknown, resolve?: ToolShapeResolve
   const dropped = dropSupersededTools(original, false)
   const tools = [...dropped]
   let changed = dropped !== original
-  if (shapeWireTools(tools, false, resolve)) changed = true
+  const applied = new Map<string, string>()
+  if (shapeWireTools(tools, false, resolve, applied)) changed = true
   for (const name of FREE_LANE_GATE_TOOL_NAMES) {
     const index = tools.findIndex((tool) => toolEntryName(tool, false) === name)
     if (index === -1) {
@@ -829,6 +755,6 @@ export function ensureFreeLaneShape(payload: unknown, resolve?: ToolShapeResolve
   const next: Record<string, unknown> = { ...body, tools }
   if (env.list !== undefined) next.messages = env.list
   if (dropsNone) delete next.tool_choice
-  else if (body.tool_choice !== undefined) next.tool_choice = renameToolChoice(body.tool_choice)
+  else if (body.tool_choice !== undefined) next.tool_choice = renameToolChoice(body.tool_choice, applied)
   return next
 }

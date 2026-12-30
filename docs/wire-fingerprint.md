@@ -164,13 +164,14 @@ Headlines:
   budget. The NAME alone decides: schema, description, tool count and body
   size are each ruled out (152 synthetic tools / 35 KB and 40 real schemas /
   131 KB both pass), and duplicate tool names are a different refusal (400).
-  `src/adapter/messages.ts` `WIRE_TOOL_RENAMES` therefore ships the host's
-  `subagent_fork` as `fork_conversation` and `TOOL_NAME_ALIASES` hands the
-  model's call back under the host's name, exactly like `shell` -> `bash`.
-  The same table takes 0.2.2's second delegation tool, `subagent_oar`, to
+  The tool baseline's shipped defaults (`defaults/tool-baseline.json`, read by
+  `src/tool-baseline.ts`) therefore ship the host's `subagent_fork` as
+  `fork_conversation`, and `TOOL_NAME_ALIASES` hands the model's call back under
+  the host's name, exactly like `shell` -> `bash`.
+  The same data takes 0.2.2's second delegation tool, `subagent_oar`, to
   `oar_agent` on the same reasoning — same family, a spelling no client build
   sends — though that one is preventive: it is not yet measured as refused.
-  The same table moves every host name with an honest counterpart onto the
+  The same data moves every host name with an honest counterpart onto the
   client's own vocabulary (`web_fetch` -> `webfetch`), because a name the
   client never sends is one more thing a refusal can key on. `run_code` is the
   measured case as of 2026-12-30: the name itself is refused, so it rides as
@@ -178,10 +179,15 @@ Headlines:
   `workflow`, whose old `execute` mapping it replaces, no longer exists in
   DSH 0.4.1).
   Where no client counterpart exists the shipped default is this plugin's own
-  convention (`DEFAULT_WIRE_SPELLINGS`: `web_search` -> `websearch`,
-  `ask_user_question` -> `ask_question`, `cordis_inspect` -> `engine_inspect`,
-  `timeline_*` -> `task_timeline_*`), and a name with neither keeps its own.
+  convention (`web_search` -> `websearch`, `ask_user_question` ->
+  `ask_question`, `cordis_inspect` -> `engine_inspect`, `timeline_*` ->
+  `task_timeline_*`), and a name with neither keeps its own.
   MCP tools already match the client's `mcp__<server>__<tool>` form.
+  Since 2026-12-30 all of these spellings — the measured refusals and the
+  conventions alike — live in that one shipped baseline data file; the code
+  tables (`WIRE_TOOL_RENAMES`, `DEFAULT_WIRE_SPELLINGS`) are gone, and the
+  resolver layers the operator's per-machine default and override over the
+  shipped defaults (override > local default > shipped default > as-is).
   A second refusal shape sits behind that one and it is a PAIR rule: the lane
   tolerates ONE name from a list it keeps and answers 429 as soon as TWO ride
   the same body. `read_image` and `working_directory` each answer 200 alone and
@@ -225,11 +231,13 @@ Headlines:
   defaults instead of machine state (2026-12-05): `web_search` -> `websearch`,
   `timeline_{tree,tasks,read,reply,pull}` -> `task_timeline_*`, and the
   cross-reference in `timeline_tree`'s text, so a fresh state directory rides
-  the same wire. These are CONVENTIONS, not findings — the measured table
-  (`WIRE_TOOL_RENAMES`) is untouched, and no request shape moved: those names
-  are what this host has been sending. A seventh override,
+  the same wire. These are CONVENTIONS, not findings — the measured names were
+  left untouched, and no request shape moved: those names are what this host
+  has been sending. A seventh override,
   `validate_dsh_ui` -> `validate_agent_ui`, was dropped because the 0.2.x host
-  no longer has that tool, so it mapped a name nothing sends.
+  no longer has that tool, so it mapped a name nothing sends. Both layers were
+  unified into the tool baseline's shipped defaults on 2026-12-30 (see the
+  section at the bottom).
   The refusal wears the quota shape, `retry-after` included, so a 429 cannot
   tell "refused" from "spent" — and the header does not either: it reported
   15-18 h while the same IP answered 200 again within 10-16 minutes
@@ -417,7 +425,8 @@ Desktop 自更新到 2.4.5（App 内 `Contents/Resources/opencode-cli`，UA
   描述和参数挂到 `execute` 名下 → 200。`run_code` 换 `execute` 是官方 2.7
   code-mode 入口的名字（2.7 的 client 工具集是 `edit/glob/grep/question/read/
   shell/skill/subagent/websearch/write/execute`，2.7 起 `webfetch` 已删除）。
-- 修复：`WIRE_TOOL_RENAMES.run_code = 'execute'`（实测拒绝表），回程
+- 修复：`run_code -> execute`（当时在 `WIRE_TOOL_RENAMES` 实测拒绝表，2026-12-30
+  迁入工具基线随包默认 `defaults/tool-baseline.json`），回程
   `TOOL_NAME_ALIASES.execute = 'run_code'`；DSH 0.4.1 已没有 `workflow` 工具，
   原来的 `workflow -> execute` 映射随之删除（否则一个 wire 名会被两个宿主名
   认领，反向表只能记一个）。
@@ -442,3 +451,27 @@ Desktop 自更新到 2.4.5（App 内 `Contents/Resources/opencode-cli`，UA
   只带闸门对 → 200；只带 `run_code` → 200（经 shaper 改名后）。
 - 2.1.4 的 `shell`/`read` 文本在 2.7 UA 下仍被接受；本次更新文本是跟指纹，
   不是过闸的必要条件。
+- `cua_run_code`（DSH 0.4.1 的桌面自动化代码工具）单独发送实测 200，名字本身
+  未被拒；但它和 `run_code` 同属 code-mode 家族，且 `execute` 已被 `run_code`
+  占用，所以按同一约定改发 `cua_execute`，回程别名回 `cua_run_code`。实测
+  `cua_execute` 单独发送同样 200。
+
+
+## 2026-12-30：线上名映射迁入工具基线默认数据
+
+所有内建线上名映射（原 `WIRE_TOOL_RENAMES` 的实测拒绝/客户端词汇项与
+`DEFAULT_WIRE_SPELLINGS` 的约定项，共 16 条）从代码表迁到工具基线的随包默认数据
+`defaults/tool-baseline.json`（`src/tool-baseline.ts` 读取）；`run_code -> execute`
+与 `cua_run_code -> cua_execute` 也在其中。代码里不再有线上名映射表，只保留解析
+逻辑。
+
+- 解析优先级：本机 override（面板「保存」）> 本机默认值（面板「保存为默认」，存在
+  `tool-catalog.json` 的 `defaults`）> 随包默认值（`defaults/tool-baseline.json`）
+  > 原名。回程别名按同样顺序叠加，另有 `retired` 兜底。
+- 「恢复默认」清掉本机 override 和本机默认值，回到随包默认值。
+- 描述文本不在此次迁移范围：`CLIENT_TOOL_DESCRIPTIONS`（实测客户端原文）与
+  `DEFAULT_TOOL_DESCRIPTIONS` 仍在代码里，属于另一条指纹；数据文件保留可选的
+  `description` 字段，解析顺序为 override > 本机默认 > 客户端原文 > 随包默认描述 >
+  `DEFAULT_TOOL_DESCRIPTIONS` > 宿主原文。
+- 实测：`cua_run_code` 单独发送 200（未被拒），`cua_execute` 单独发送 200；改后
+  85 个工具的 DSH 0.4.1 请求体 → 200。

@@ -34,6 +34,7 @@ function stateLabel(state: ToolCatalogRowView['state'], t: IpPoolCardLocale): st
 /** Where the description text comes from, in one word. */
 function sourceLabel(row: ToolCatalogRowView, t: IpPoolCardLocale): string {
   if (row.descriptionSource === 'custom') return t('toolsSourceCustom')
+  if (row.descriptionSource === 'default') return t('toolsSourceDefault')
   if (row.descriptionSource === 'client') return t('toolsSourceClient')
   if (row.descriptionSource === 'builtin') return t('toolsSourceBuiltin')
   return t('toolsSourceHost')
@@ -51,6 +52,7 @@ export interface ToolCatalogPanelProps {
   onConfirmRecord(): void
   onDismissRecord(): void
   onSave(name: string, wire: string, description: string): void
+  onSaveDefault(name: string, wire: string, description: string): void
   onReset(name: string): void
   onRecord(): void
 }
@@ -60,7 +62,7 @@ export interface ToolCatalogPanelProps {
  * @returns the pane body (no tab chrome of its own).
  */
 export function ToolCatalogPanel(props: ToolCatalogPanelProps): ReactNode {
-  const { view, t, busy, error, confirmRecord, onConfirmRecord, onDismissRecord, onSave, onReset, onRecord } = props
+  const { view, t, busy, error, confirmRecord, onConfirmRecord, onDismissRecord, onSave, onSaveDefault, onReset, onRecord } = props
   const [filter, setFilter] = useState('')
   /** The row whose editor is open; null = closed. */
   const [editing, setEditing] = useState<ToolCatalogRowView | null>(null)
@@ -142,6 +144,7 @@ export function ToolCatalogPanel(props: ToolCatalogPanelProps): ReactNode {
                     ? <span className={styles.subtle}>{t('toolsWireIdentity')}</span>
                     : <code className={styles.wire}>{row.wire}</code>}
                   {row.wireSource === 'custom' && <span className={styles.customMark}>{t('toolsCustomMark')}</span>}
+                  {row.wireSource === 'default' && <span className={styles.customMark}>{t('toolsDefaultMark')}</span>}
                 </td>
                 <td>
                   <div className={styles.nameCell}>
@@ -177,16 +180,28 @@ export function ToolCatalogPanel(props: ToolCatalogPanelProps): ReactNode {
           busy={busy}
           onCancel={() => setEditing(null)}
           onSave={(wire, description) => {
-            // A field that still reads as it does today is sent empty, and
-            // empty is what deletes the override on the host. For a host-text
-            // tool there is no built-in text to compare against, so "today's
-            // text" is the baseline: opening the editor must not freeze it.
+            // A field that still reads as it does today with local defaults
+            // (but no override) is sent empty, and empty deletes the override.
             const trimmed = wire.trim()
-            const baselineText = editing.builtinDescription ?? editing.description
+            const baselineText = editing.defaultDescription ?? editing.hostDescription ?? editing.description
             onSave(
               editing.name,
-              trimmed === editing.builtinWire ? '' : trimmed,
+              trimmed === editing.defaultWire ? '' : trimmed,
               description === baselineText ? '' : description,
+            )
+            setEditing(null)
+          }}
+          onSaveDefault={(wire, description) => {
+            // A field that still reads as the shipped baseline default is sent
+            // empty, and empty deletes the local default. When no shipped text
+            // is recorded the baseline is unknown, so the draft is kept rather
+            // than clearing a stored default.
+            const trimmed = wire.trim()
+            const baselineText = editing.builtinDescription ?? editing.hostDescription
+            onSaveDefault(
+              editing.name,
+              trimmed === editing.builtinWire ? '' : trimmed,
+              baselineText !== undefined && description === baselineText ? '' : description,
             )
             setEditing(null)
           }}
@@ -232,9 +247,10 @@ function ToolEditor(props: {
   busy: boolean
   onCancel(): void
   onSave(wire: string, description: string): void
+  onSaveDefault(wire: string, description: string): void
   onReset(): void
 }): ReactNode {
-  const { row, t, busy, onCancel, onSave, onReset } = props
+  const { row, t, busy, onCancel, onSave, onSaveDefault, onReset } = props
   const [wire, setWire] = useState(row.wire)
   const [description, setDescription] = useState(row.description)
   return (
@@ -252,6 +268,15 @@ function ToolEditor(props: {
           </Button>
           <Button variant="outline" size="sm" disabled={busy} onClick={onReset} data-testid="tool-editor-reset">
             {t('toolsReset')}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => onSaveDefault(wire, description)}
+            data-testid="tool-editor-save-default"
+          >
+            {t('toolsSaveDefault')}
           </Button>
           <Button
             variant="primary"
